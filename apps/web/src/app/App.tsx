@@ -80,12 +80,11 @@ const AuthenticatedWorkspace = ({ siteManagement = false }: { siteManagement?: b
   });
 
   const desktopAccountId = sessionQuery.data?.authenticated ? sessionQuery.data.user?.id ?? null : null;
-  const isDemoSession = sessionQuery.data?.demoMode ?? false;
 
   useEffect(() => {
-    if (!desktopAccountId || isDemoSession) return;
+    if (!desktopAccountId) return;
     void syncPublishedNoteBodyFont();
-  }, [desktopAccountId, isDemoSession]);
+  }, [desktopAccountId]);
 
   useEffect(() => {
     if (!desktopBridge?.isAvailable || sessionQuery.isLoading) return;

@@ -800,6 +800,40 @@ describe("desktop repository notes", () => {
     });
   });
 
+  test("keeps board automation outputs in the offline desktop update and its replayable row delta", async () => {
+    const { serializeTableDocument, parseTableDocument, updateTableCell, markdownToDoc } = await import("@edgeever/shared");
+    const { queuedTableMutation, tableSyncBase } = await import("./table-sync");
+    const table = {
+      schemaVersion: 3,
+      fields: [
+        { id: "status", name: "Status", type: "select", options: ["Open", "Done"] },
+        { id: "stamp", name: "Finished", type: "datetime" },
+        { id: "summary", name: "Summary", type: "text" },
+      ],
+      views: [{ id: "board", name: "Board", match: "all", filters: [], sorts: [], layout: { type: "board", fieldId: "status" } }],
+      records: [{ id: "task", cells: { status: "Open", stamp: "", summary: "" } }],
+      computed: { summary: { field: "status" } },
+      rules: [{ trigger: { field: "status" }, condition: true, actions: [{ field: "stamp", value: { triggerTime: true } }] }],
+    };
+    const memo = { id: "board-note", title: "Board", revision: 2, contentHash: "base", tags: [],
+      sharedTableRevision: 1, contentMarkdown: serializeTableDocument(table), contentJson: markdownToDoc("Board") };
+    const edited = updateTableCell(table, "task", "status", "Done");
+    const input = { ...memo, contentMarkdown: serializeTableDocument(edited), tableBase: tableSyncBase(memo) };
+    await withSidecar({ "memo.update": () => ({ memo: input }) }, async ({ calls }) => {
+      await createDesktopRepository().updateMemo(memo, input);
+      const draft = calls.find(call => call.method === "memo.update").params;
+      expect(draft.tableBase).toEqual(input.tableBase);
+      const stored = parseTableDocument(draft.contentMarkdown);
+      expect(stored.rules).toEqual(table.rules);
+      expect(stored.computed).toEqual(table.computed);
+      expect(stored.records[0].cells.stamp).toMatch(/T.*Z$/);
+      const delta = await queuedTableMutation(draft, "first");
+      expect(delta.tableSchemaVersion).toBe(3);
+      expect(delta.puts).toEqual(edited.records);
+      expect((await queuedTableMutation(draft, "reconnected")).mutationId).toBe(delta.mutationId);
+    }, { online: false });
+  });
+
   test("refuses to duplicate a note offline", async () => {
     await withSidecar({}, async ({ calls }) => {
       await expect(createDesktopRepository().duplicateMemo("memo-1")).rejects.toThrow("memo_duplicate_offline");

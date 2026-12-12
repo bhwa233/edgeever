@@ -683,7 +683,7 @@ export type TableFormSettings = {
 export type PublicTableFormField = {
   id: string;
   name: string;
-  type: "text" | "number" | "checkbox" | "date" | "select" | "url" | "attachment";
+  type: "text" | "number" | "checkbox" | "date" | "datetime" | "select" | "url" | "attachment";
   required: boolean;
   options?: string[];
 };

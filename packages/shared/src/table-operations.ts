@@ -2,7 +2,7 @@ import {
   addTableField,
   addTableRecord,
   removeTableRecord,
-  updateTableCell,
+  updateTableCells,
   TABLE_RECORD_LIMIT,
   createTableId,
   listTableAttachmentResourceIds,
@@ -12,6 +12,7 @@ import {
   TABLE_ATTACHMENT_LIMIT,
   TABLE_FIELD_LIMIT,
   TABLE_FIELD_TYPES,
+  isTableTimestamp,
   updateTableField,
   type TableAttachment,
   type TableDocument,
@@ -63,6 +64,9 @@ export const validateTableCells = async (
       }
     } else if (cell !== null && (typeof cell !== "string" || cell.length > 2000)) {
       throw new StructuredNoteError("invalid_params", `${fieldId} requires a string of at most 2000 characters or null`, 400);
+    }
+    if (field.type === "datetime" && cell && !isTableTimestamp(cell)) {
+      throw new StructuredNoteError("invalid_params", `${fieldId} requires a timestamp with a time zone`, 400);
     }
     if (field.type === "select" && cell && !field.options?.includes(cell as string)) {
       throw new StructuredNoteError("invalid_params", `${fieldId} requires an existing option`, 400);
@@ -260,13 +264,17 @@ export const applyTableOperations = async (
     if (item.op === "add_record") {
       if (exists) throw new StructuredNoteError("invalid_params", "Table record ID already exists", 400);
       if (next.records.length >= TABLE_RECORD_LIMIT) throw new StructuredNoteError("table_record_limit", "Table record limit reached", 409);
-      next = addTableRecord(next, recordId);
     } else if (!exists) throw new StructuredNoteError("not_found", "Table record not found", 404);
     if (item.op === "remove_record") {
       next = removeTableRecord(next, recordId);
     } else {
+      for (const fieldId of Object.keys(next.computed ?? {})) {
+        if (item.cells && Object.hasOwn(item.cells, fieldId)) {
+          throw new StructuredNoteError("invalid_params", `Formula field is read-only: ${fieldId}`, 400);
+        }
+      }
       const cells = await validateTableCells(resolveAttachment, next, item.cells ?? (item.op === "add_record" ? {} : undefined), item.op === "add_record");
-      for (const [fieldId, cell] of Object.entries(cells)) next = updateTableCell(next, recordId, fieldId, cell);
+      next = item.op === "add_record" ? addTableRecord(next, recordId, cells) : updateTableCells(next, recordId, cells);
     }
   }
   if (!parseTableDocument(serializeTableDocument(next))) throw new StructuredNoteError("invalid_params", "Invalid resulting table", 400);

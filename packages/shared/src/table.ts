@@ -1,6 +1,8 @@
 import { Base64 } from "js-base64";
+import { applyTableRules, calculationFields, checkFormulaDependencies, evaluateFormula, type Formula, type TableRule } from "./table-formula";
+export * from "./table-formula";
 import {
-  DEFAULT_TABLE_VIEW_ID, TABLE_VIEW_SCHEMA_VERSION, TABLE_VIEW_FILTER_LIMIT,
+  DEFAULT_TABLE_VIEW_ID, TABLE_VIEW_SCHEMA_VERSION, TABLE_LAYOUT_SCHEMA_VERSION, TABLE_VIEW_FILTER_LIMIT,
   isValidTypedTableFilter, matchesTypedTableFilter, tableViewWeek, tableFilterNeedsValue,
   type NamedTableView, type TableViewFilter, type TableViewOperator, type TableViewSort, type TypedTableFilter,
 } from "./table-view";
@@ -10,7 +12,7 @@ export * from "./table-view";
 export const TABLE_SCHEMA_VERSION = 1 as const;
 export const TABLE_FIELD_LIMIT = 40;
 export const TABLE_RECORD_LIMIT = 2000;
-export const TABLE_FIELD_TYPES = ["text", "number", "checkbox", "date", "select", "url", "attachment"] as const;
+export const TABLE_FIELD_TYPES = ["text", "number", "checkbox", "date", "datetime", "select", "url", "attachment"] as const;
 export const TABLE_FILTER_OPERATORS = ["contains", "eq", "empty", "notEmpty"] as const;
 export const TABLE_ATTACHMENT_LIMIT = 10;
 export const TABLE_ATTACHMENT_FILTER_OPERATORS = ["empty", "notEmpty"] as const;
@@ -53,9 +55,9 @@ export type TableView = {
   sort: TableSort | null;
 };
 
-type TableData = { fields: TableField[]; records: TableRecord[]; cellEncoding?: "nullable-v1" };
+type TableData = { fields: TableField[]; records: TableRecord[]; cellEncoding?: "nullable-v1"; rules?: TableRule[]; computed?: Record<string, Formula> };
 export type LegacyTableDocument = TableData & { schemaVersion: typeof TABLE_SCHEMA_VERSION; view: TableView };
-export type NamedViewTableDocument = TableData & { schemaVersion: typeof TABLE_VIEW_SCHEMA_VERSION; views: NamedTableView[] };
+export type NamedViewTableDocument = TableData & { schemaVersion: typeof TABLE_VIEW_SCHEMA_VERSION | typeof TABLE_LAYOUT_SCHEMA_VERSION; views: NamedTableView[] };
 export type TableDocument = LegacyTableDocument | NamedViewTableDocument;
 
 const tableEncoding = (document: { cellEncoding?: unknown }) => document.cellEncoding === "nullable-v1"
@@ -197,6 +199,46 @@ export const listTableAttachmentResourceIds = (document: TableDocument | null | 
   return ids;
 };
 
+function parseTableCalculations(value: Record<string, unknown>, fields: TableField[]): Pick<TableData, "computed" | "rules"> | null {
+  if (value.computed === undefined && value.rules === undefined) return {};
+  const ids = new Set(fields.map(field => field.id));
+  const known = (id: unknown) => typeof id === "string" && ids.has(id);
+  function valid(node: unknown, variables?: Set<string>): boolean {
+    if (node === null || typeof node === "string" || typeof node === "boolean" || typeof node === "number") return true;
+    if (!isRecord(node)) return false;
+    if ("triggerTime" in node) return !!variables && node.triggerTime === true;
+    if ("variable" in node) return typeof node.variable === "string" && !!variables?.has(node.variable);
+    if ("field" in node) return known(node.field) && (node.previous === undefined || (!!variables && typeof node.previous === "boolean"));
+    if (node.op === "empty") return valid(node.value, variables);
+    if (node.op === "if") return valid(node.condition, variables) && valid(node.yes, variables) && valid(node.no, variables);
+    return typeof node.op === "string" && ["eq", "add", "subtract", "multiply", "divide", "minutesBetween"].includes(node.op)
+      && valid(node.left, variables) && valid(node.right, variables);
+  }
+  const config: Pick<TableData, "computed" | "rules"> = {};
+  if (value.computed !== undefined) {
+    if (!isRecord(value.computed) || !Object.entries(value.computed).every(([id, expression]) => known(id) && valid(expression))) return null;
+    config.computed = value.computed as Record<string, Formula>;
+    checkFormulaDependencies(config.computed);
+  }
+  if (value.rules !== undefined) {
+    if (!Array.isArray(value.rules)) return null;
+    for (const rule of value.rules) {
+      const variables = new Set<string>();
+      if (!isRecord(rule) || (rule.trigger !== "create" && (!isRecord(rule.trigger) || !known(rule.trigger.field)))
+        || !valid(rule.condition, variables) || !Array.isArray(rule.actions)) return null;
+      for (const action of rule.actions) {
+        if (!isRecord(action) || !valid(action.value, variables)) return null;
+        if ("variable" in action) {
+          if (typeof action.variable !== "string" || !action.variable.trim()) return null;
+          variables.add(action.variable);
+        } else if (!known(action.field) || Object.hasOwn(config.computed ?? {}, String(action.field))) return null;
+      }
+    }
+    config.rules = value.rules;
+  }
+  return config;
+}
+
 const parseField = (value: unknown): TableField | null => {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id || value.id.length > 80) return null;
   if (!TABLE_FIELD_TYPES.includes(value.type as TableFieldType)) return null;
@@ -269,12 +311,19 @@ const parseNamedTableViews = (value: unknown, fields: TableField[]): NamedTableV
       seenSorts.add(rule.fieldId);
       sorts.push({ fieldId: rule.fieldId, direction: rule.direction, ...(rule.legacy === true ? { legacy: true } : {}) });
     }
-    views.push({ id: view.id, name: view.name.trim(), match: view.match, filters, sorts });
+    const parsed: NamedTableView = { id: view.id, name: view.name.trim(), match: view.match, filters, sorts };
+    const layout = view.layout;
+    if (layout !== undefined) {
+      if (!isRecord(layout) || (layout.type !== "board" && layout.type !== "calendar") || typeof layout.fieldId !== "string") return null;
+      if (byId.get(layout.fieldId)?.type !== (layout.type === "board" ? "select" : "date")) return null;
+      parsed.layout = { type: layout.type, fieldId: layout.fieldId };
+    }
+    views.push(parsed);
   }
   return views;
 };
 
-export const getTableViews = (document: TableDocument): NamedTableView[] => document.schemaVersion === TABLE_VIEW_SCHEMA_VERSION
+export const getTableViews = (document: TableDocument): NamedTableView[] => document.schemaVersion !== TABLE_SCHEMA_VERSION
   ? document.views
   : [{
     id: DEFAULT_TABLE_VIEW_ID,
@@ -310,14 +359,20 @@ export const saveTableViews = (document: TableDocument, views: NamedTableView[])
   const validated = parseNamedTableViews(views, document.fields);
   if (!validated) throw new Error("Invalid table views");
   const first = validated[0]!;
-  if (document.schemaVersion === TABLE_SCHEMA_VERSION && validated.length === 1 && first.id === DEFAULT_TABLE_VIEW_ID && !first.name) {
+  if (document.schemaVersion === TABLE_SCHEMA_VERSION && !first.layout && validated.length === 1 && first.id === DEFAULT_TABLE_VIEW_ID && !first.name) {
     const view = legacyViewProjection(first, document.fields);
     if (view) return { ...document, view };
   }
-  return { schemaVersion: TABLE_VIEW_SCHEMA_VERSION, fields: document.fields, records: document.records, views: validated, ...tableEncoding(document) };
+  const schemaVersion = document.schemaVersion === TABLE_LAYOUT_SCHEMA_VERSION || validated.some(view => view.layout)
+    ? TABLE_LAYOUT_SCHEMA_VERSION : TABLE_VIEW_SCHEMA_VERSION;
+  return { schemaVersion, fields: document.fields, records: document.records, views: validated, ...tableEncoding(document),
+    ...(document.rules && { rules: document.rules }), ...(document.computed && { computed: document.computed }) };
 };
 
-type TableDocumentMetadata = { fields: TableField[]; recordCount: number };
+type TableDocumentMetadata = Pick<TableData, "fields" | "computed"> & { recordCount: number };
+
+export const tableFormFields = ({ fields, computed }: Pick<TableData, "fields" | "computed">) =>
+  computed ? fields.filter(field => !Object.hasOwn(computed, field.id)) : fields;
 
 const decodeTableDocumentMarker = (markdown: string | null | undefined): string | null => {
   const raw = markdown?.match(TABLE_COMMENT)?.[1];
@@ -340,12 +395,13 @@ function readTableDocumentJson(json: string | null, includeRecords: boolean): Ta
   if (json === null) return null;
   try {
     const value = JSON.parse(json) as Record<string, unknown>;
-    if ((value.schemaVersion !== TABLE_SCHEMA_VERSION && value.schemaVersion !== TABLE_VIEW_SCHEMA_VERSION)
+    if ((value.schemaVersion !== TABLE_SCHEMA_VERSION && value.schemaVersion !== TABLE_VIEW_SCHEMA_VERSION && value.schemaVersion !== TABLE_LAYOUT_SCHEMA_VERSION)
       || !Array.isArray(value.fields) || value.fields.length < 1) return null;
     const fields: TableField[] = [];
     for (const item of value.fields) {
       const field = parseField(item);
       if (!field || fields.some((current) => current.id === field.id)) return null;
+      if (field.type === "datetime" && value.schemaVersion !== TABLE_LAYOUT_SCHEMA_VERSION) return null;
       fields.push(field);
     }
     if (!Array.isArray(value.records)) return null;
@@ -370,12 +426,17 @@ function readTableDocumentJson(json: string | null, includeRecords: boolean): Ta
       records.push({ id: item.id, cells });
     }
     const metadata = { fields, recordCount: value.records.length };
+    if ((value.rules !== undefined || value.computed !== undefined) && value.schemaVersion !== TABLE_LAYOUT_SCHEMA_VERSION) return null;
     if (value.schemaVersion === TABLE_SCHEMA_VERSION) {
       return records ? { schemaVersion: TABLE_SCHEMA_VERSION, fields, records, view: parseView(value.view, new Set(fields.map((field) => field.id))), ...tableEncoding(value) } : metadata;
     }
     const views = parseNamedTableViews(value.views, fields);
     if (!views) return null;
-    return records ? { schemaVersion: TABLE_VIEW_SCHEMA_VERSION, fields, records, views, ...tableEncoding(value) } : metadata;
+    if (value.schemaVersion === TABLE_VIEW_SCHEMA_VERSION && views.some(view => view.layout)) return null;
+    const config = parseTableCalculations(value, fields);
+    if (!config) return null;
+    return records ? { schemaVersion: value.schemaVersion, fields, records, views, ...tableEncoding(value), ...config }
+      : config.computed ? { ...metadata, computed: config.computed } : metadata;
   } catch {
     return null;
   }
@@ -412,8 +473,21 @@ export const tableMarkdownHeader = (document: TableDocument) => {
   return `${markdownRow(header)}\n${markdownRow(header.map(() => "---"))}`;
 };
 
-export const tableMarkdownRow = (document: TableDocument, record: TableRecord, attachmentUrl?: typeof tableAttachmentUrl) =>
-  markdownRow(document.fields.map((field) => markdownCell(field, record.cells[field.id] ?? null, attachmentUrl)));
+export function tableDisplayRecord(document: TableDocument, record: TableRecord): TableRecord {
+  const { computed } = document;
+  if (!computed || !Object.keys(computed).length) return record;
+  const cells = { ...record.cells };
+  for (const field of Object.keys(computed)) {
+    try { cells[field] = evaluateFormula({ field }, record, computed); }
+    catch (error) { cells[field] = String(error); }
+  }
+  return { ...record, cells };
+}
+
+export const tableMarkdownRow = (document: TableDocument, record: TableRecord, attachmentUrl?: typeof tableAttachmentUrl) => {
+  const { cells } = tableDisplayRecord(document, record);
+  return markdownRow(document.fields.map((field) => markdownCell(field, cells[field.id] ?? null, attachmentUrl)));
+};
 
 export const tableFallbackMarkdown = (document: TableDocument) =>
   [tableMarkdownHeader(document), ...document.records.map((record) => tableMarkdownRow(document, record))].join("\n");
@@ -464,7 +538,10 @@ const csvCell = (value: TableCellValue) => {
 export const tableDocumentToCsv = (document: TableDocument, records: TableRecord[] = document.records) => {
   const lines = [
     document.fields.map((field) => csvCell(field.name)),
-    ...records.map((record) => document.fields.map((field) => csvCell(record.cells[field.id] ?? null))),
+    ...records.map((record) => {
+      const { cells } = tableDisplayRecord(document, record);
+      return document.fields.map((field) => csvCell(cells[field.id] ?? null));
+    }),
   ];
   return `\uFEFF${lines.map((line) => line.join(",")).join("\n")}`;
 };
@@ -551,7 +628,7 @@ export const addTableField = (document: TableDocument, field: TableField): Table
   if (document.fields.length >= TABLE_FIELD_LIMIT || document.fields.some((item) => item.id === field.id)) return document;
   const nextField = field.type === "select" ? { ...field, options: field.options ?? [] } : { ...field, options: undefined };
   return {
-    ...document,
+    ...(field.type === "datetime" ? { ...document, schemaVersion: TABLE_LAYOUT_SCHEMA_VERSION, views: getTableViews(document) } : document),
     fields: [...document.fields, nextField],
     records: document.records.map((record) => ({ ...record, cells: { ...record.cells, [nextField.id]: emptyCell(nextField) } })),
   };
@@ -560,20 +637,26 @@ export const addTableField = (document: TableDocument, field: TableField): Table
 export const updateTableField = (document: TableDocument, fieldId: string, patch: Partial<Pick<TableField, "name" | "type" | "options">>): TableDocument => {
   const current = document.fields.find((field) => field.id === fieldId);
   if (!current) return document;
+  if (patch.type && patch.type !== current.type && calculationFields(document).has(fieldId)) {
+    throw new Error(`Field used by a formula or automation: ${current.name}`);
+  }
+  if (patch.type && patch.type !== current.type && getTableViews(document).some(view => view.layout?.fieldId === fieldId)) {
+    throw new Error("Change the view layout before changing this field type");
+  }
   const next: TableField = {
     ...current,
     name: patch.name === undefined ? current.name : cleanName(patch.name, current.name),
     type: patch.type ?? current.type,
   };
   if (next.type === "select") next.options = cleanOptions(patch.options ?? current.options ?? []);
-  const updated = document.schemaVersion === TABLE_VIEW_SCHEMA_VERSION && next.type !== current.type
+  const updated = document.schemaVersion !== TABLE_SCHEMA_VERSION && next.type !== current.type
     ? { ...document, views: document.views.map((view) => ({
       ...view,
       filters: view.filters.filter((rule) => rule.fieldId !== fieldId || rule.legacy || isValidTypedTableFilter(next, rule)),
     })) }
     : document;
   return {
-    ...updated,
+    ...(next.type === "datetime" ? { ...updated, schemaVersion: TABLE_LAYOUT_SCHEMA_VERSION, views: getTableViews(updated) } : updated),
     fields: document.fields.map((field) => field.id === fieldId ? next : field),
     records: document.records.map((record) => ({
       ...record,
@@ -583,6 +666,10 @@ export const updateTableField = (document: TableDocument, fieldId: string, patch
 };
 
 export const removeTableField = (document: TableDocument, fieldId: string): TableDocument => {
+  if (calculationFields(document).has(fieldId)) throw new Error(`Field used by a formula or automation: ${fieldId}`);
+  if (getTableViews(document).some(view => view.layout?.fieldId === fieldId)) {
+    throw new Error("Change the view layout before deleting this field");
+  }
   if (document.fields.length <= 1 || !document.fields.some((field) => field.id === fieldId)) return document;
   const fields = document.fields.filter((field) => field.id !== fieldId);
   const fieldIds = new Set(fields.map((field) => field.id));
@@ -590,7 +677,7 @@ export const removeTableField = (document: TableDocument, fieldId: string): Tabl
     ...record,
     cells: Object.fromEntries(Object.entries(record.cells).filter(([id]) => fieldIds.has(id))),
   }));
-  if (document.schemaVersion === TABLE_VIEW_SCHEMA_VERSION) return {
+  if (document.schemaVersion !== TABLE_SCHEMA_VERSION) return {
     ...document, fields, records,
     views: document.views.map((view) => ({
       ...view,
@@ -607,23 +694,34 @@ export const removeTableField = (document: TableDocument, fieldId: string): Tabl
   };
 };
 
-export const addTableRecord = (document: TableDocument, id = createTableId("rec")): TableDocument => {
+export const addTableRecord = (document: TableDocument, id = createTableId("rec"), initial: Record<string, unknown> = {}): TableDocument => {
   if (document.records.length >= TABLE_RECORD_LIMIT || document.records.some((record) => record.id === id)) return document;
   const cells: Record<string, TableCellValue> = {};
-  for (const field of document.fields) cells[field.id] = emptyCell(field);
-  return { ...document, records: [...document.records, { id, cells }] };
+  for (const field of document.fields) cells[field.id] = Object.hasOwn(initial, field.id)
+    ? coerceDocumentCell(document, field, initial[field.id]) : emptyCell(field);
+  const row = document.rules?.length ? applyTableRules(document.fields, document.rules, document.computed ?? {}, null, { id, cells }, new Date().toISOString()) : { id, cells };
+  return { ...document, records: [...document.records, row] };
 };
 
-export const updateTableCell = (document: TableDocument, recordId: string, fieldId: string, value: unknown): TableDocument => {
-  const field = document.fields.find((item) => item.id === fieldId);
-  if (!field) return document;
-  return {
-    ...document,
-    records: document.records.map((record) => record.id === recordId
-      ? { ...record, cells: { ...record.cells, [fieldId]: coerceDocumentCell(document, field, value) } }
-      : record),
-  };
+export const updateTableCells = (document: TableDocument, recordId: string, values: Record<string, unknown>): TableDocument => {
+  const records = document.records.map(record => {
+    if (record.id !== recordId) return record;
+    const cells = { ...record.cells };
+    for (const field of document.fields) {
+      if (!Object.hasOwn(values, field.id)) continue;
+      if (Object.hasOwn(document.computed ?? {}, field.id)) throw new Error(`Formula field is read-only: ${field.name}`);
+      cells[field.id] = coerceDocumentCell(document, field, values[field.id]);
+    }
+    const edited = { ...record, cells };
+    return document.rules?.length
+      ? applyTableRules(document.fields, document.rules, document.computed ?? {}, record, edited, new Date().toISOString())
+      : edited;
+  });
+  return { ...document, records };
 };
+
+export const updateTableCell = (document: TableDocument, recordId: string, fieldId: string, value: unknown): TableDocument =>
+  document.fields.some(field => field.id === fieldId) ? updateTableCells(document, recordId, { [fieldId]: value }) : document;
 
 export const removeTableRecord = (document: TableDocument, recordId: string): TableDocument => ({
   ...document,

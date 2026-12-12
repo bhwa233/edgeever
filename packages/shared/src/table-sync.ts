@@ -1,6 +1,7 @@
 import type { TableDocument, TableRecord } from "./table";
 
 export type TableRowMutation = {
+  tableSchemaVersion?: number;
   expectedRevision: number;
   expectedContentHash: string;
   mutationId: string;

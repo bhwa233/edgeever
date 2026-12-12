@@ -29,7 +29,6 @@ import {
   type TableDocument,
   type TableRecord,
   type TableRowReceipt,
-  TABLE_VIEW_SCHEMA_VERSION,
   type MemoDetail,
   type MemoEditSession,
   type MemoSummary,
@@ -1623,7 +1622,7 @@ export const updateMemoRecord = retryAtTableCutover(async (
       status: 409,
     };
   }
-  if (!commit?.restoreRevision && currentTable?.schemaVersion === TABLE_VIEW_SCHEMA_VERSION && nextTable && nextTable.schemaVersion !== TABLE_VIEW_SCHEMA_VERSION) {
+  if (!commit?.restoreRevision && currentTable && nextTable && nextTable.schemaVersion < currentTable.schemaVersion) {
     return {
       error: "content_conflict",
       message: "This table uses named views. Update your client and reload the table before saving.",

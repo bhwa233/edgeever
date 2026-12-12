@@ -38,9 +38,21 @@ export const enUS = {
     openSettings: "Open System Settings",
     openFailed: "Couldn’t open System Settings. Open it manually and follow the steps above.",
   },
+  datePicker: { choose: "Choose date", tomorrow: "Tomorrow", clear: "Clear", hour: "Hour", minute: "Minute", year: "Year", month: "Month" },
+  calculations: {
+    adoptCloud: "Use cloud version",
+    confirmCloud: "Discard this table’s local draft and use the cloud version? This cannot be undone.",
+    conflict: "Sync conflict: viewing the local draft. Changes from the other device are preserved in the cloud.",
+    undo: "Undo last record edit",
+    datetime: "Date and time",
+    title: "Formulas & automations", formula: "Choose formula column", preview: "First row", expression: "Expression", field: "Field", previous: "Previous field", triggerTime: "Trigger time", variable: "Variable",
+    string: "Text", number: "Number", boolean: "Boolean", null: "Null", empty: "Is empty", if: "If", eq: "Equals", add: "Add", subtract: "Subtract", multiply: "Multiply", divide: "Divide", minutesBetween: "Minutes between",
+    condition: "Condition", yes: "Then", no: "Else", value: "Value", left: "Left", right: "Right", when: "When", create: "Record created", changed: "Changed", set: "Set property", rule: "Add rule", remove: "Remove", invalid: "Check field references, variable names and action order.",
+  },
   structuredTable: {
     ...shared.structuredTable,
     views: {
+      grid: "Table", board: "Board", calendar: "Calendar", unassigned: "Ungrouped", unscheduled: "Unscheduled", today: "Today", previousMonth: "Previous month", nextMonth: "Next month",
       label: "Views",
       default: "Default view",
       new: "New view",

@@ -21,10 +21,36 @@ import {
   updateTableField,
   getTableSummary,
   getTableViews,
+  isCalendarDate,
   saveTableViews,
 } from "./table.ts";
 
 describe("structured table documents", () => {
+  test("calendar placement only accepts real days, not timestamps or normalized overflow dates", () => {
+    expect(isCalendarDate("2028-02-29")).toBe(true);
+    for (const value of ["2026-02-29", "2026-04-31", "2026-12-12T00:00:00Z", "TBD", "", null]) {
+      expect(isCalendarDate(value)).toBe(false);
+    }
+  });
+
+  test("layout views upgrade on demand, retain field bindings and never downgrade on removal", () => {
+    const seed = createDefaultTableDocument();
+    const [grid] = getTableViews(seed);
+    const board = { ...grid, id: "board", name: "Board", layout: { type: "board", fieldId: "fld_status" } };
+    const calendar = { ...grid, id: "calendar", name: "Calendar", layout: { type: "calendar", fieldId: "fld_date" } };
+    expect(saveTableViews(seed, [grid]).schemaVersion).toBe(1);
+    const upgraded = saveTableViews(seed, [grid, board, calendar]);
+    expect(upgraded.schemaVersion).toBe(3);
+    const renamed = updateTableField(upgraded, "fld_status", { name: "Phase" });
+    const restored = parseTableDocument(serializeTableDocument(renamed));
+    expect(getTableViews(restored)).toEqual([grid, board, calendar]);
+    expect(restored.records).toEqual(seed.records);
+    expect(() => removeTableField(restored, "fld_date")).toThrow();
+    expect(() => updateTableField(restored, "fld_status", { type: "text" })).toThrow();
+    expect(saveTableViews(restored, [grid]).schemaVersion).toBe(3);
+    expect(() => saveTableViews(seed, [{ ...board, layout: { type: "board", fieldId: "fld_date" } }])).toThrow();
+  });
+
   test("round-trips fields, records, filters, and sort through the markdown envelope", () => {
     const seeded = createDefaultTableDocument();
     const withView = replaceTableView(updateTableCell(seeded, "rec_sample", "fld_name", "阅读清单"), {

@@ -32,7 +32,7 @@ import {
 } from "./memo-revision-service";
 import { recordProjection, SharedTableStore } from "./shared-table-store";
 import { sha256 } from "./hash-utils";
-import { appendTableFormSubmission } from "./table-form-service";
+import { appendTableFormSubmission, getTableFormSource } from "./table-form-service";
 import { registerSharedTableRoutes } from "./shared-table-routes";
 import { registerSyncRoutes } from "./sync-routes";
 import { registerBackupRoutes } from "./backup-routes";
@@ -963,10 +963,34 @@ test("chunked backup round-trips legacy data beyond the table editor's add-recor
       records: Array.from({ length: 2_001 }, (_, i) => ({ id: `existing-${i}`, cells: { name: `Value ${i}` } })),
     };
     const { id } = await seedLegacyMemo(db, legacy, "legacy-over-editor-limit");
+    const automated = {
+      schemaVersion: 3,
+      fields: [
+        { id: "status", name: "Status", type: "select", options: ["open", "done"] },
+        { id: "due", name: "Due", type: "date" },
+        { id: "stamp", name: "Finished", type: "datetime" },
+        { id: "count", name: "Count", type: "number" },
+        { id: "result", name: "Result", type: "number" },
+      ],
+      views: [
+        { ...tables[1].views[0], layout: { type: "board", fieldId: "status" } },
+        { ...tables[1].views[0], id: "calendar", name: "Calendar", layout: { type: "calendar", fieldId: "due" } },
+      ],
+      records: [{ id: "task", cells: { status: "done", due: "2026-12-12", stamp: "2026-12-12T03:00:00.000Z", count: 1, result: null } }],
+      computed: { result: { op: "multiply", left: { field: "count" }, right: 2 } },
+      rules: [{ trigger: "create", condition: true, actions: [
+        { field: "stamp", value: { triggerTime: true } },
+        { field: "count", value: { op: "add", left: { field: "count" }, right: 1 } },
+      ] }],
+    };
+    const automationId = "automated-table-backup";
+    await seedLegacyMemo(db, automated, automationId);
     const migration = new SharedTableMigration(db);
     await migration.start();
     while ((await migration.advance()).phase === "copying") {}
     await migration.activate();
+    const beforeBackup = parseTableDocument((await getMemoDetail(db, workspace, automationId)).contentMarkdown);
+    expect(beforeBackup).toMatchObject(automated);
     const app = new Hono();
     app.use("*", async (c, next) => { c.set("auth", { ...actor, kind: "user", workspaceId: workspace, role: "owner" }); await next(); });
     app.onError((error, c) => c.json({ error: { code: error.code, message: error.message } }, error.status ?? 500));
@@ -991,14 +1015,18 @@ test("chunked backup round-trips legacy data beyond the table editor's add-recor
     }, { edgeeverVersion: "2.31.2", buildId: "legacy-table-backup-test" });
     const parsed = await parseEdgeEverZip(archive);
     expect(parsed.tableSnapshots.get(id)[0].rowCount).toBe(2_001);
+    expect(parsed.tableSnapshots.get(automationId)[0].rowCount).toBe(1);
     const env = { storage: { db } };
-    await deleteMemosRecord(env, workspace, [id], false, actor);
-    await deleteMemosRecord(env, workspace, [id], true, actor);
+    await deleteMemosRecord(env, workspace, [id, automationId], false, actor);
+    await deleteMemosRecord(env, workspace, [id, automationId], true, actor);
+    expect(await getMemoDetail(db, workspace, automationId)).toBeFalsy();
     await restoreEdgeEverZip(parsed, {
       restoreNotebooks: client.restoreJsonNotebooks, restoreMemos: client.restoreJsonMemos,
       restorePrompts: async () => {}, tableRestore: client.jsonTableRestore,
       createResourceRestoreSink: () => { throw new Error("No resource blobs were exported"); },
     });
+    const restoredAutomation = await getMemoDetail(db, workspace, automationId);
+    expect(parseTableDocument(restoredAutomation.contentMarkdown)).toEqual(beforeBackup);
     const restored = await getMemoDetail(db, workspace, id);
     expect(parseTableDocument(restored.contentMarkdown).records).toEqual(legacy.records);
     const document = parseTableDocument(restored.contentMarkdown);
@@ -1101,6 +1129,18 @@ test("an active table form appends one record without reading the current table 
   const installation = await seededInstallation();
   try {
     const { db, memos } = installation;
+    const formId = "automated-form";
+    await seedLegacyMemo(db, {
+      schemaVersion: 3,
+      fields: [fields[0], { id: "status", name: "Status", type: "select", options: ["Submitted"] },
+        { id: "stamp", name: "Submitted at", type: "datetime" }, { id: "summary", name: "Summary", type: "text" }],
+      views: [{ ...tables[1].views[0], layout: { type: "board", fieldId: "status" } }],
+      computed: { summary: { field: "name" } },
+      rules: [{ trigger: "create", condition: { op: "eq", left: { field: "summary" }, right: "Form task" },
+        actions: [{ field: "status", value: "Submitted" }, { field: "stamp", value: { triggerTime: true } }] }],
+      records: [],
+    }, formId);
+    expect((await getTableFormSource(db, workspace, formId)).document.fields.map(field => field.id)).not.toContain("summary");
     const migration = new SharedTableMigration(db);
     let status = await migration.start();
     while (status.phase === "copying") status = await migration.advance();
@@ -1125,6 +1165,16 @@ test("an active table form appends one record without reading the current table 
       { name: "Published form response" },
       new Map(),
     );
+    await appendTableFormSubmission(tracked, {
+      memo_id: formId, workspace_id: workspace, created_by: actor.actorId,
+      fields_json: JSON.stringify([{ fieldId: "name", required: true }, { fieldId: "summary", required: true }]),
+    }, { name: "Form task", summary: "Not a formula result" }, new Map());
+    expect((await getTableFormSource(db, workspace, formId)).document.fields.map(field => field.id)).not.toContain("summary");
+    const submitted = parseTableDocument((await getMemoDetail(db, workspace, formId)).contentMarkdown);
+    expect(submitted.records).toHaveLength(1);
+    expect(submitted.records[0].cells.summary).not.toBe("Not a formula result");
+    expect(submitted.records[0].cells).toMatchObject({ name: "Form task", status: "Submitted", stamp: expect.stringMatching(/T.*Z$/) });
+    expect(submitted.computed).toEqual({ summary: { field: "name" } });
     expect(
       queries.some((query) =>
         /ORDER BY (?:p\.)?position|c\.content_json/.test(query),
@@ -1285,6 +1335,18 @@ test("bound row writes replay a lost response and reject stale drafts without ch
   const installation = await seededInstallation();
   try {
     const { db, memos } = installation;
+    const layout = {
+      schemaVersion: 3,
+      fields: [...fields, { id: "status", name: "Status", type: "select", options: ["Open", "Done"] },
+        { id: "stamp", name: "Changed", type: "datetime" }, { id: "count", name: "Transitions", type: "number" }],
+      records: records.slice(1, 3).map(row => ({ ...row, cells: { ...row.cells, status: "Open", stamp: "2026-12-12T01:00:00.000Z", count: 1 } })),
+      rules: [{ trigger: { field: "status" }, condition: true, actions: [
+        { field: "stamp", value: { triggerTime: true } },
+        { field: "count", value: { op: "add", left: { field: "count" }, right: 1 } },
+      ] }],
+      views: [{ ...tables[1].views[0], layout: { type: "board", fieldId: "status" } }],
+    };
+    await seedLegacyMemo(db, layout, "layout_table");
     const migration = new SharedTableMigration(db);
     let phase = await migration.start();
     while (phase.phase === "copying") phase = await migration.advance();
@@ -1295,12 +1357,12 @@ test("bound row writes replay a lost response and reject stale drafts without ch
     app.onError((error, c) => c.json({ error: { code: error.code } }, error.status ?? 500));
     registerSharedTableRoutes(app);
     const id = memos[0].id;
-    const getSession = () => createMemoEditSession({ get: () => auth, env: { storage: { db } } }, id);
+    const getSession = (target = id) => createMemoEditSession({ get: () => auth, env: { storage: { db } } }, target);
     const session = await getSession();
     const base = { expectedRevision: session.baseRevision, expectedContentHash: session.baseContentHash };
     const command = { ...base, mutationId: "first-row-edit", puts: [{ ...records[1], cells: { ...records[1].cells, name: "Original receipt" } }], deletes: [] };
-    const send = async (input, binding = session) => {
-      const res = await app.request(`/api/v1/memos/${id}/table/records`, {
+    const send = async (input, binding = session, target = id) => {
+      const res = await app.request(`/api/v1/memos/${target}/table/records`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, editSessionId: binding.id }),
       }, { storage: { db } });
       return { status: res.status, body: await res.json() };
@@ -1316,6 +1378,36 @@ test("bound row writes replay a lost response and reject stale drafts without ch
     expect((await send({ ...command, puts: [], deletes: [records[1].id] })).status).toBe(409);
     expect((await new SharedTableStore(db).changes(workspace, id, { since: 1 })).changes.map(({ id, deleted }) => ({ id, deleted })))
       .toEqual([{ id: records[1].id, deleted: false }, { id: records[2].id, deleted: true }]);
+    const boardSession = await getSession("layout_table");
+    const secondSession = await getSession("layout_table");
+    expect(secondSession.baseRevision).toBe(boardSession.baseRevision);
+    expect(secondSession.baseContentHash).toBe(boardSession.baseContentHash);
+    const readBoard = async () => parseTableDocument((await getMemoDetail(db, workspace, "layout_table")).contentMarkdown);
+    const original = await readBoard();
+    const moved = { ...original.records[0], cells: { ...original.records[0].cells, status: "Done", stamp: "2026-12-12T03:00:00.000Z", count: 2 } };
+    const edit = {
+      expectedRevision: boardSession.baseRevision, expectedContentHash: boardSession.baseContentHash,
+      mutationId: "move-card", deletes: [], puts: [moved],
+    };
+    expect((await send(edit, boardSession, "layout_table")).body.error.code).toBe("content_conflict");
+    expect((await send({ ...edit, tableSchemaVersion: 2 }, boardSession, "layout_table")).status).toBe(409);
+    const move = { ...edit, tableSchemaVersion: 3 };
+    const receipt = await send(move, boardSession, "layout_table");
+    expect(receipt.status).toBe(200);
+    expect(await send(move, boardSession, "layout_table")).toEqual(receipt);
+    for (const row of original.records) {
+      const stale = { ...move, mutationId: `second-${row.id}`, puts: [{ ...row, cells: { ...row.cells, name: "Second device" } }] };
+      expect((await send(stale, secondSession, "layout_table")).status).toBe(409);
+    }
+    expect(await readBoard()).toEqual({ ...original, records: [moved, original.records[1]] });
+    const changes = await new SharedTableStore(db).changes(workspace, "layout_table", { since: 1 });
+    expect(changes.changes.map(row => row.cells.status)).toEqual(["Done"]);
+    const history = await listMemoRevisions(db, workspace, "layout_table", 10, getMemoDetail, false);
+    expect(parseTableDocument(history[0].contentMarkdown)).toEqual(original);
+    await restoreMemoRevision(db, workspace, "layout_table", history[0].id, actor, "test", { getMemoDetail, getMemoDetailRow, updateMemoRecord });
+    expect(await readBoard()).toEqual(original);
+    expect(await send(move, boardSession, "layout_table")).toEqual(receipt);
+    expect(await readBoard()).toEqual(original);
   } finally {
     installation.sqlite.close();
     installation.cleanup();

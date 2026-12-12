@@ -38,9 +38,21 @@ export const zhCN = {
     openSettings: "打开系统设置",
     openFailed: "无法打开系统设置，请手动打开并按上方步骤操作。",
   },
+  datePicker: { choose: "选择日期", tomorrow: "明天", clear: "清除", hour: "小时", minute: "分钟", year: "年份", month: "月份" },
+  calculations: {
+    adoptCloud: "采用云端版本",
+    confirmCloud: "将丢弃这张表的本地冲突草稿，改用云端版本。此操作无法撤销，是否继续？",
+    conflict: "同步冲突：当前显示本地草稿，另一设备的修改已保留在云端。",
+    undo: "撤销上次记录修改",
+    datetime: "日期时间",
+    title: "公式与自动化", formula: "选择公式列", preview: "首行预览", expression: "表达式", field: "字段", previous: "变更前的字段", triggerTime: "触发时间", variable: "变量",
+    string: "文本", number: "数字", boolean: "布尔值", null: "空值", empty: "为空", if: "条件判断", eq: "等于", add: "加", subtract: "减", multiply: "乘", divide: "除", minutesBetween: "相差分钟数",
+    condition: "条件", yes: "成立时", no: "否则", value: "值", left: "左值", right: "右值", when: "触发条件", create: "新建记录", changed: "发生变化", set: "设置属性", rule: "新增规则", remove: "删除", invalid: "请检查字段引用、变量名称和动作顺序。",
+  },
   structuredTable: {
     ...shared.structuredTable,
     views: {
+      grid: "表格", board: "看板", calendar: "日历", unassigned: "未分组", unscheduled: "未排期", today: "今天", previousMonth: "上个月", nextMonth: "下个月",
       label: "视图",
       default: "默认视图",
       new: "新建视图",

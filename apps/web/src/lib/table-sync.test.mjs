@@ -1,6 +1,61 @@
-import { expect, test } from "bun:test";
-import { serializeTableDocument } from "@edgeever/shared";
+import { expect, setSystemTime, test } from "bun:test";
+import { checkCalculationTypes, parseTableDocument, serializeTableDocument, tableDisplayRecord, updateTableCell } from "@edgeever/shared";
 import { applyTableRowChanges, queuedTableMutation } from "./table-sync";
+
+test("four offline transitions coalesce into one replayable row without losing rework time", async () => {
+  const instant = clock => new Date(`2026-12-12T${clock}:00+08:00`);
+  const time = { triggerTime: true };
+  const fields = [
+    { id: "status", name: "Status", type: "select", options: ["new", "active", "test", "done"] },
+    ...["first", "last", "end"].map(id => ({ id, name: id, type: "datetime" })),
+    ...["work", "rework", "duration"].map(id => ({ id, name: id, type: "number" })),
+  ];
+  const computed = { duration: { op: "if", condition: { op: "empty", value: { field: "end" } }, yes: null,
+    no: { op: "minutesBetween", left: { field: "end" }, right: { field: "first" } } } };
+  const rules = [
+    { condition: { op: "eq", left: { field: "status" }, right: "active" }, actions: [
+      { field: "first", value: { op: "if", condition: { op: "empty", value: { field: "first" } }, yes: time, no: { field: "first" } } },
+      { field: "last", value: time },
+      { field: "rework", value: { op: "if", condition: { op: "eq", left: { field: "status", previous: true }, right: "test" },
+        yes: { op: "add", left: { field: "rework" }, right: 1 }, no: { field: "rework" } } },
+    ] },
+    { condition: { op: "eq", left: { field: "status", previous: true }, right: "active" }, actions: [
+      { variable: "minutes", value: { op: "minutesBetween", left: time, right: { field: "last" } } },
+      { field: "work", value: { op: "add", left: { field: "work" }, right: { variable: "minutes" } } },
+    ] },
+    { condition: { op: "eq", left: { field: "status" }, right: "done" }, actions: [{ field: "end", value: time }] },
+  ].map(rule => ({ ...rule, trigger: { field: "status" } }));
+  checkCalculationTypes(fields, computed, rules);
+  const base = { schemaVersion: 3, fields, computed, rules,
+    views: [{ id: "board", name: "Board", match: "all", filters: [], sorts: [], layout: { type: "board", fieldId: "status" } }],
+    records: [{ id: "task", cells: { status: "new", first: "", last: "", end: "", work: 0, rework: 0, duration: null } }],
+  };
+  const original = serializeTableDocument(base);
+  let contentMarkdown = original;
+  try {
+    for (const [clock, status, work, rework] of [["09:00", "active", 0, 0], ["10:00", "test", 60, 0], ["10:30", "active", 60, 1], ["11:00", "done", 90, 1]]) {
+      setSystemTime(instant(clock));
+      const edited = updateTableCell(parseTableDocument(contentMarkdown), "task", "status", status);
+      expect(edited.records[0].cells).toMatchObject({ status, work, rework, first: instant("09:00").toISOString() });
+      contentMarkdown = serializeTableDocument(edited);
+    }
+    setSystemTime(instant("12:00"));
+    const draft = { title: "Tasks", tags: [], expectedRevision: 1, expectedContentHash: "original",
+      tableBase: { title: "Tasks", tags: [], contentMarkdown: original }, contentMarkdown };
+    const mutation = await queuedTableMutation(draft, "reconnect");
+    expect(mutation.puts).toHaveLength(1);
+    expect((await queuedTableMutation(draft, "retry")).mutationId).toBe(mutation.mutationId);
+    const changes = [{ ...mutation.puts[0], position: 1, revision: 2, deleted: false }];
+    const peer = parseTableDocument(original);
+    peer.records = applyTableRowChanges(peer, changes);
+    peer.records = applyTableRowChanges(peer, changes);
+    expect(peer).toEqual(parseTableDocument(contentMarkdown));
+    expect(tableDisplayRecord(peer, peer.records[0]).cells).toEqual({ status: "done", work: 90, duration: 120, rework: 1,
+      first: instant("09:00").toISOString(), last: instant("10:30").toISOString(), end: instant("11:00").toISOString() });
+  } finally {
+    setSystemTime();
+  }
+});
 
 const old = {
   schemaVersion: 1, fields: [{ id: "text", name: "Text", type: "text" }],
@@ -21,6 +76,51 @@ test("a persisted table draft sends changed rows, deletions and a stable replay 
   expect(await queuedTableMutation({ ...payload, contentMarkdown: serializeTableDocument({ ...old, records: [...old.records].reverse() }) }, "session-1")).toBeNull();
 });
 
+
+test("offline status and timestamp changes travel together without upgrading old tables", async () => {
+  const fields = [
+    { id: "status", name: "Status", type: "select", options: ["Open", "Done"] },
+    { id: "finished", name: "Finished", type: "text" },
+  ];
+  const records = ["a", "b"].map(id => ({ id, cells: { status: "Open", finished: "" } }));
+  const done = { id: "a", cells: { status: "Done", finished: "2026-12-12T03:00:00.000Z" } };
+  const views = [{ id: "tasks", name: "Tasks", match: "all", filters: [], sorts: [] }];
+  const board = { ...views[0], layout: { type: "board", fieldId: "status" } };
+  for (const base of [{ ...old, fields, records }, { schemaVersion: 2, fields, records, views },
+    { schemaVersion: 3, fields, records, views: [board] }]) {
+    const contentMarkdown = serializeTableDocument(base);
+    expect(parseTableDocument(contentMarkdown)).toEqual(base);
+    const draft = {
+      title: "Tasks", tags: [], expectedRevision: 5, expectedContentHash: "hash",
+      tableBase: { title: "Tasks", tags: [], contentMarkdown },
+      contentMarkdown: serializeTableDocument({ ...base, records: [done, records[1]] }),
+    };
+    const mutation = await queuedTableMutation(draft, "offline");
+    expect(mutation.tableSchemaVersion).toBe(base.schemaVersion);
+    expect(mutation.puts).toEqual([done]);
+    expect(mutation.deletes).toEqual([]);
+    expect((await queuedTableMutation(draft, "reconnected")).mutationId).toBe(mutation.mutationId);
+    expect(applyTableRowChanges(base, [{ ...mutation.puts[0], revision: 6, position: 0, deleted: false }]))
+      .toEqual([done, records[1]]);
+  }
+});
+
+test("a row edit cannot hide a view change or an unsupported document version in a row delta", async () => {
+  const view = { id: "tasks", name: "Tasks", match: "all", filters: [], sorts: [] };
+  const base = { schemaVersion: 2, fields: old.fields, records: old.records, views: [view] };
+  const edited = { ...base, records: [{ id: "a", cells: { text: "changed" } }, old.records[1]] };
+  for (const next of [
+    { ...edited, views: [{ ...view, name: "Renamed" }] },
+    { ...edited, schemaVersion: 4 },
+  ]) {
+    const draft = {
+      title: "Tasks", tags: [], expectedRevision: 5, expectedContentHash: "hash",
+      tableBase: { title: "Tasks", tags: [], contentMarkdown: serializeTableDocument(base) },
+      contentMarkdown: serializeTableDocument(next),
+    };
+    expect(await queuedTableMutation(draft, "editing")).toBeNull();
+  }
+});
 
 test("incremental pulls preserve surviving order and apply explicit reorder snapshots", () => {
   const base = { ...old, records: [...old.records, { id: "c", cells: { text: "unchanged" } }] };

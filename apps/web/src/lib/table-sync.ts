@@ -34,7 +34,7 @@ export const queuedTableMutation = async (draft: QueuedTableDraft, editSessionId
   if (!puts.length && !deletes.length) return null;
   const { expectedRevision, expectedContentHash } = draft;
   const mutationId = await sha256Hex(JSON.stringify([expectedRevision, expectedContentHash, puts, deletes]));
-  return { expectedRevision, expectedContentHash, editSessionId, mutationId, puts, deletes };
+  return { expectedRevision, expectedContentHash, editSessionId, mutationId, puts, deletes, tableSchemaVersion: next.schemaVersion };
 };
 
 const tableMemoContent = (contentMarkdown: string, contentJson: TiptapDoc) => {

@@ -1,5 +1,5 @@
 import { SharedTableMigration } from "./table-storage-migration";
-import { TABLE_RECORD_LIMIT, type TableDocument, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
+import { TABLE_LAYOUT_SCHEMA_VERSION, TABLE_RECORD_LIMIT, type TableDocument, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
 import { AppError } from "./app-error";
 import { isoNow } from "./entity-utils";
 import { sha256 } from "./hash-utils";
@@ -36,6 +36,7 @@ const tableQuerySchema = z.object({
 
 const idSchema = z.string().min(1).max(80);
 const mutationSchema = z.object({
+  tableSchemaVersion: z.number().int().optional(),
   expectedRevision: z.number().int().nonnegative(),
   expectedContentHash: z.string().min(1).max(256),
   editSessionId: z.string().min(1).max(128),
@@ -144,6 +145,11 @@ export const registerSharedTableRoutes = (app: Hono<AppEnv>) => {
     };
     const replay = await readReceipt();
     if (replay) return c.json({ receipt: replay });
+    const header = JSON.parse(current.header_json) as TableDocument;
+    // Legacy row requests have no schema version and cannot preserve layout-dependent edits.
+    if (header.schemaVersion >= TABLE_LAYOUT_SCHEMA_VERSION && input.tableSchemaVersion !== header.schemaVersion) {
+      throw new AppError("content_conflict", "Update your client and reload the table before editing records", 409);
+    }
     if (current.revision !== input.expectedRevision || current.content_hash !== input.expectedContentHash) {
       throw new AppError("revision_conflict", "The table changed before the draft could sync", 409);
     }
@@ -155,7 +161,7 @@ export const registerSharedTableRoutes = (app: Hono<AppEnv>) => {
       if (!await db.prepare(sessionSql).bind(...sessionBinds).first()) {
         throw new AppError("edit_session_conflict", "The edit session is stale or belongs to another note", 409);
       }
-      const receipt = await applySharedMemoRecords(db, workspaceId, current, JSON.parse(current.header_json) as TableDocument,
+      const receipt = await applySharedMemoRecords(db, workspaceId, current, header,
         { puts: input.puts as TableRecord[], deletes: input.deletes }, actor, getActorLabel(c), (receipt) => [
           db.prepare(`INSERT INTO ee_table_assertion SELECT 0 WHERE NOT EXISTS (${sessionSql})`).bind(...sessionBinds),
           db.prepare(`UPDATE memo_edit_sessions SET base_revision = ?, base_content_hash = ?, updated_at = ? WHERE id = ?`)

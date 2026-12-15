@@ -1,6 +1,7 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { checkCalculationTypes, parseTableDocument, serializeTableDocument, tableDisplayRecord, updateTableCell } from "@edgeever/shared";
-import { applyTableRowChanges, queuedTableMutation } from "./table-sync";
+import { api, ApiRequestError } from "./api";
+import { applyTableRowChanges, queuedTableMutation, materializeTableChanges } from "./table-sync";
 
 test("four offline transitions coalesce into one replayable row without losing rework time", async () => {
   const instant = clock => new Date(`2026-12-12T${clock}:00+08:00`);
@@ -135,4 +136,45 @@ test("incremental pulls preserve surviving order and apply explicit reorder snap
     revision: 3, id: row.id, position: i + 1, deleted: false, cells: row.cells,
   })));
   expect(reordered.map((row) => row.id)).toEqual(["d", "c", "a"]);
+});
+
+test("v4 sync resumes at the acknowledged revision and recovers an interrupted history cursor", async () => {
+  const base = { schemaVersion: 4, fields: [{ id: "status", name: "Status", type: "text", trackHistory: true }],
+    views: [{ id: "grid", name: "Grid", match: "all", filters: [], sorts: [] }],
+    records: [{ id: "row", cells: { status: "open" } }], historyRef: 1, history: { events: [], deleted: [] } };
+  const local = updateTableCell(base, "row", "status", "working");
+  const remote = updateTableCell(local, "row", "status", "done");
+  const memo = { id: "table", sharedTableRevision: 3, contentMarkdown: serializeTableDocument(remote) };
+  const change = { tableRecords: true, memo };
+  const read = async () => ({ ...memo, sharedTableRevision: 2, contentMarkdown: serializeTableDocument(local) });
+  const original = { tableRecordChanges: api.tableRecordChanges, tablePropertyHistory: api.tablePropertyHistory, getMemo: api.getMemo };
+  const cursor = { revision: 3, kind: 0, eventId: "cursor" };
+  let interrupted = false;
+  let snapshots = 0;
+  try {
+    api.tableRecordChanges = async () => ({
+      header: { ...base, history: undefined, historyRef: 3, records: [] }, recordCount: 1, next: null,
+      changes: [{ ...remote.records[0], position: 1, revision: 3, deleted: false }],
+    });
+    api.tablePropertyHistory = async (_, { since, through, after }) => {
+      expect([since, through]).toEqual([2, 3]);
+      if (!after) return { history: { events: remote.history.events.filter(e => e.newValue === "done"), deleted: [] }, next: cursor };
+      expect(after).toEqual(cursor);
+      if (interrupted) throw new ApiRequestError("reset", 409, "revision_conflict");
+      return { history: { events: [], deleted: [local.history.events[0].id] }, next: null };
+    };
+    api.getMemo = async () => { snapshots++; return { memo }; };
+    const [merged] = await materializeTableChanges([change], read);
+    const document = parseTableDocument(merged.memo.contentMarkdown);
+    expect(document.history.events.map(event => event.newValue)).toEqual(["done"]);
+    expect(document.history.deleted).toEqual([local.history.events[0].id]);
+    expect(document.records).toEqual(remote.records);
+    expect(snapshots).toBe(0);
+    interrupted = true;
+    const [reset] = await materializeTableChanges([change], read);
+    expect(reset.memo).toEqual(memo);
+    expect(snapshots).toBe(1);
+  } finally {
+    Object.assign(api, original);
+  }
 });

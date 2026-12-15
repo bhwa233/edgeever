@@ -162,9 +162,10 @@ export const appendTableFormSubmission = async (
       if (shared.row_count >= TABLE_RECORD_LIMIT) throw new AppError("table_record_limit", "This form is no longer accepting responses.", 409);
       const header = JSON.parse(shared.header_json) as TableDocument;
       const values = buildTableFormSubmission(header, parseTableFormFields(form.fields_json), cells, attachments);
-      const record = addTableRecord(header, createTableId("rec"), values).records[0];
+      const next = addTableRecord({ ...header, history: { events: [], deleted: [] } }, createTableId("rec"), values, { source: "api" });
+      const record = next.records[0];
       try {
-        await applySharedMemoRecords(db, form.workspace_id, shared, header, { puts: [record], deletes: [] },
+        await applySharedMemoRecords(db, form.workspace_id, shared, header, { puts: [record], deletes: [], ...(header.schemaVersion === 4 ? { history: next.history } : {}) },
           { actorType: "user", actorId: form.created_by }, "table-form");
         return { usedResourceIds: Object.values(values).flatMap((value) => Array.isArray(value) ? value.map((file) => file.resourceId) : []) };
       } catch (error) {

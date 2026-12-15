@@ -1,3 +1,4 @@
+import { tableFieldHistory, type TableHistory } from "./table-history";
 import type { TableField, TableRecord } from "./table";
 import { isCalendarDate } from "./table-view";
 
@@ -8,7 +9,12 @@ export function isTableTimestamp(value: unknown): value is string {
 }
 
 export type FormulaValue = string | number | boolean | null;
+export const historyFunctions = ["HISTORY_LOG", "STATUS_PATH", "CHANGE_COUNT", "ENTER_COUNT", "LAST_ENTERED", "MINUTES_IN"] as const;
+export type HistoryFunction = typeof historyFunctions[number];
+export type TableFunction = { name: string; version: number; parameters: string[]; body: Formula };
 export type Formula = FormulaValue
+  | { call: TableFunction; args: Formula[] }
+  | { history: HistoryFunction; fieldId: string; match?: string }
   | { field: string; previous?: boolean }
   | { triggerTime: true }
   | { variable: string }
@@ -17,14 +23,38 @@ export type Formula = FormulaValue
   | { op: "eq" | "add" | "subtract" | "multiply" | "divide" | "minutesBetween"; left: Formula; right: Formula };
 
 export type TableRule = {
+  cascade?: boolean;
   trigger: "create" | { field: string };
   condition: Formula;
   actions: ({ field: string; value: Formula } | { variable: string; value: Formula })[];
 };
 
+export function isTableFunction(value: unknown): value is TableFunction {
+  if (!value || typeof value !== "object") return false;
+  const fn = value as TableFunction;
+  if (typeof fn.name !== "string" || !/^[A-Za-z_][A-Za-z_0-9]{0,47}$/.test(fn.name)
+    || !Number.isSafeInteger(fn.version) || fn.version < 1 || !Array.isArray(fn.parameters)
+    || fn.parameters.length > 16 || new Set(fn.parameters).size !== fn.parameters.length
+    || !fn.parameters.every(param => typeof param === "string" && /^[A-Za-z_][A-Za-z_0-9]{0,47}$/.test(param))) return false;
+  function pure(node: Formula, depth: number): boolean {
+    if (depth > 64) return false;
+    if (node === null || typeof node !== "object") return node === null || typeof node === "string" || typeof node === "boolean" || Number.isFinite(node);
+    if ("field" in node) return !node.previous && fn.parameters.includes(node.field) && Object.keys(node).length === 1;
+    if (!("op" in node) || Array.isArray(node)) return false;
+    const keys = node.op === "empty" ? ["op", "value"] : node.op === "if" ? ["op", "condition", "yes", "no"] : ["op", "left", "right"];
+    if (Object.keys(node).length !== keys.length || !keys.every(key => Object.hasOwn(node, key))) return false;
+    if (node.op === "empty") return pure(node.value, depth + 1);
+    if (node.op === "if") return pure(node.condition, depth + 1) && pure(node.yes, depth + 1) && pure(node.no, depth + 1);
+    return ["eq","add","subtract","multiply","divide","minutesBetween"].includes(node.op) && pure(node.left, depth + 1) && pure(node.right, depth + 1);
+  }
+  return pure(fn.body, 0);
+}
+
 function* references(node: Formula): Generator<string> {
   if (!node || typeof node !== "object") return;
-  if ("field" in node) yield node.field;
+  if ("call" in node) { for (const argument of node.args) yield* references(argument); }
+  else if ("history" in node) yield node.fieldId;
+  else if ("field" in node) yield node.field;
   else if ("op" in node) {
     if (node.op === "empty") yield* references(node.value);
     else if (node.op === "if") {
@@ -59,6 +89,7 @@ export function checkCalculationTypes(fields: TableField[], computed: Record<str
   type Kind = "number" | "boolean" | "string" | "date" | "datetime" | "null";
   const variables = new Map<string, Kind[]>();
   let location = "";
+  let automation = false;
   function fieldKind(id: string): Kind {
     const field = byId.get(id);
     if (!field || field.type === "attachment") throw new Error(`${location}: ${field?.name ?? id}`);
@@ -73,13 +104,32 @@ export function checkCalculationTypes(fields: TableField[], computed: Record<str
       throw new Error(`${location}: ${kind} → ${expected}`);
     }
   }
+  let parameters: Map<string, Kind[]> | undefined;
   function types(node: Formula): Kind[] {
     if (node === null) return ["null"];
     if (typeof node === "string") return [isTableTimestamp(node) ? "datetime" : isCalendarDate(node) ? "date" : "string"];
     if (typeof node === "boolean") return ["boolean"];
     if (typeof node === "number") return ["number"];
-    if ("field" in node) return [fieldKind(node.field)];
-    if ("triggerTime" in node) return ["datetime"];
+    if ("call" in node) {
+      if (!isTableFunction(node.call) || node.args.length !== node.call.parameters.length) throw new Error("Invalid function call");
+      const args = node.args.map(types);
+      const saved = parameters;
+      parameters = new Map(node.call.parameters.map((name, index) => [name, args[index]!]));
+      try { return types(node.call.body); } finally { parameters = saved; }
+    }
+    if ("history" in node) {
+      fieldKind(node.fieldId);
+      if (Object.hasOwn(computed, node.fieldId)) throw new Error("History requires a stored field");
+      return [node.history === "LAST_ENTERED" ? "datetime" : ["HISTORY_LOG", "STATUS_PATH"].includes(node.history) ? "string" : "number"];
+    }
+    if ("field" in node) {
+      if (node.previous && !automation) throw new Error(`${location}: Previous values require an automation`);
+      return parameters?.get(node.field) ?? [fieldKind(node.field)];
+    }
+    if ("triggerTime" in node) {
+      if (!automation) throw new Error(`${location}: Trigger time requires an automation`);
+      return ["datetime"];
+    }
     if ("variable" in node) {
       const found = variables.get(node.variable);
       if (!found) throw new Error(`${location}: ${node.variable}`);
@@ -109,15 +159,25 @@ export function checkCalculationTypes(fields: TableField[], computed: Record<str
     location = byId.get(id)?.name ?? id;
     expectType(types(expression), fieldKind(id), true);
   }
+  automation = true;
   for (const [index, rule] of rules.entries()) {
     variables.clear();
     location = `#${index + 1}`;
+    if (rule.trigger !== "create") {
+      fieldKind(rule.trigger.field);
+      if (Object.hasOwn(computed, rule.trigger.field)) throw new Error(`${location}: Formula fields cannot trigger rules`);
+    }
     expectType(types(rule.condition), "boolean");
     for (const [step, action] of rule.actions.entries()) {
       location = `#${index + 1}.${step + 1} ${"field" in action ? byId.get(action.field)?.name ?? action.field : action.variable}`;
       const actual = types(action.value);
-      if ("variable" in action) variables.set(action.variable, actual);
-      else expectType(actual, fieldKind(action.field), true);
+      if ("variable" in action) {
+        if (!action.variable.trim()) throw new Error(`${location}: Variable name is required`);
+        variables.set(action.variable, actual);
+      } else {
+        if (Object.hasOwn(computed, action.field)) throw new Error(`${location}: Formula field is read-only`);
+        expectType(actual, fieldKind(action.field), true);
+      }
     }
   }
 }
@@ -137,10 +197,35 @@ export function calculationFields({ computed = {}, rules = [] }: { computed?: Re
 }
 
 export function evaluateFormula(expression: Formula, row: TableRecord, computed: Record<string, Formula>,
-  event?: { previous: TableRecord | null; time: string; variables: Map<string, FormulaValue> }): FormulaValue {
+  event?: { previous: TableRecord | null; time: string; variables: Map<string, FormulaValue>; previousHistory?: TableHistory }, history?: TableHistory): FormulaValue {
   const path = new Set<string>();
   function read(node: Formula): FormulaValue {
     if (node === null || typeof node !== "object") return node;
+    if ("call" in node) {
+      if (!isTableFunction(node.call) || node.args.length !== node.call.parameters.length) throw new Error("Invalid function call");
+      const cells = Object.fromEntries(node.call.parameters.map((name, index) => [name, read(node.args[index]!) ]));
+      return evaluateFormula(node.call.body, { id: row.id, cells }, {});
+    }
+    if ("history" in node) {
+      const events = tableFieldHistory(history ?? { events: [], deleted: [] }, row.id, node.fieldId);
+      const render = (value: TableRecord["cells"][string]) => Array.isArray(value) ? value.map(file => file.filename).join(", ") : String(value ?? "");
+      if (node.history === "CHANGE_COUNT") return events.length;
+      if (node.history === "HISTORY_LOG") return events.map(item => item.occurredAt + "  " + render(item.oldValue) + " → " + render(item.newValue)).join("\n");
+      if (node.history === "STATUS_PATH") return events.length ? [events[0]!.oldValue, ...events.map(item => item.newValue)].filter(value => value !== null && value !== "").map(render).join(" → ") : "";
+      const entered = events.filter(item => render(item.newValue) === node.match);
+      if (node.history === "ENTER_COUNT") return entered.length;
+      if (node.history === "LAST_ENTERED") return entered.at(-1)?.occurredAt ?? null;
+      let minutes = 0;
+      for (let i = 1; i < events.length; i++) {
+        const start = events[i - 1]!, end = events[i]!;
+        if (render(start.newValue) !== node.match) continue;
+        if (end.parents.length !== 1 || end.parents[0] !== start.id || render(end.oldValue) !== node.match) throw new Error("Ambiguous history interval");
+        const duration = Date.parse(end.occurredAt) - Date.parse(start.occurredAt);
+        if (duration < 0) throw new Error("Device clock moved backwards");
+        minutes += duration / 60000;
+      }
+      return minutes;
+    }
     if ("triggerTime" in node) {
       if (!event) throw new Error("Trigger time requires an automation");
       return event.time;
@@ -153,7 +238,7 @@ export function evaluateFormula(expression: Formula, row: TableRecord, computed:
       const id = node.field;
       if (node.previous) {
         if (!event) throw new Error("Previous values require an automation");
-        return event.previous ? evaluateFormula({ field: id }, event.previous, computed) : null;
+        return event.previous ? evaluateFormula({ field: id }, event.previous, computed, undefined, event.previousHistory) : null;
       }
       if (Object.hasOwn(computed, id)) {
         if (path.has(id)) throw new Error(`Circular formula: ${[...path, id].join(" -> ")}`);
@@ -201,17 +286,22 @@ export function evaluateFormula(expression: Formula, row: TableRecord, computed:
 }
 
 export function applyTableRules(fields: TableField[], rules: TableRule[], computed: Record<string, Formula>,
-  previous: TableRecord | null, edited: TableRecord, time: string): TableRecord {
+  previous: TableRecord | null, edited: TableRecord, time: string, nullable = false, onWrite?: (before: TableRecord, after: TableRecord, ruleIndex: number) => void, getHistory?: () => TableHistory, previousHistory?: TableHistory): TableRecord {
   const result = { ...edited, cells: { ...edited.cells } };
-  for (const rule of rules) {
-    // Only the original edit triggers rules. Action writes never trigger another rule.
-    if (rule.trigger === "create" ? previous !== null : !previous || previous.cells[rule.trigger.field] === edited.cells[rule.trigger.field]) continue;
-    const event = { previous, time, variables: new Map<string, FormulaValue>() };
-    const matches = evaluateFormula(rule.condition, edited, computed, event);
+  const queue: { index: number; before: TableRecord | null; chain: number[]; history?: TableHistory }[] = [];
+  rules.forEach((rule, index) => {
+    if (rule.trigger === "create" ? !previous : previous && previous.cells[rule.trigger.field] !== edited.cells[rule.trigger.field])
+      queue.push({ index, before: previous, chain: [], history: previousHistory });
+  });
+  for (const task of queue) {
+    const rule = rules[task.index]!;
+    const event = { previous: task.before, previousHistory: task.history, time, variables: new Map<string, FormulaValue>() };
+    const matches = evaluateFormula(rule.condition, result, computed, event, getHistory?.());
     if (typeof matches !== "boolean") throw new Error("Expected a boolean rule condition");
     if (!matches) continue;
+    if (task.chain.includes(task.index)) throw new Error("Circular automation: " + [...task.chain, task.index].map(index => "#" + (index + 1)).join(" → "));
     for (const action of rule.actions) {
-      const value = evaluateFormula(action.value, result, computed, event);
+      const value = evaluateFormula(action.value, result, computed, event, getHistory?.());
       if ("variable" in action) {
         event.variables.set(action.variable, value);
         continue;
@@ -222,10 +312,21 @@ export function applyTableRules(fields: TableField[], rules: TableRule[], comput
       if (value !== null && value !== "" && ((field.type === "datetime" && !isTableTimestamp(value)) || (field.type === "date" && !isCalendarDate(value)))) {
         throw new Error(`Invalid ${field.type} value for ${field.name}`);
       }
-      if (value !== null && (typeof value !== expected || (field.type === "select" && !field.options?.includes(String(value))))) {
+      if (value !== null && (typeof value !== expected || (field.type === "select" && value !== "" && !field.options?.includes(String(value))))) {
         throw new Error(`Invalid value for ${field.name}`);
       }
-      result.cells[field.id] = value;
+      const before = onWrite || rule.cascade ? { ...result, cells: { ...result.cells } } : null;
+      result.cells[field.id] = value === null && !nullable ? field.type === "checkbox" ? false : field.type === "number" ? null : "" : value;
+      if (before && before.cells[field.id] !== result.cells[field.id]) {
+        const history = getHistory?.();
+        onWrite?.(before, result, task.index);
+        if (rule.cascade) rules.forEach((next, index) => {
+          if (next.trigger !== "create" && next.trigger.field === field.id) {
+            if (queue.length >= 1024) throw new Error("Automation exceeds 1024 steps");
+            queue.push({ index, before, chain: [...task.chain, task.index], history });
+          }
+        });
+      }
     }
   }
   return result;

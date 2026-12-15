@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 
 const dayKey = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 
-export function TableLayout({ layout, fields, records, readOnly, onMove }: {
+export function TableLayout({ onActivity, layout, fields, records, readOnly, onMove }: {
   layout: NonNullable<NamedTableView["layout"]>;
   fields: TableField[];
   records: TableRecord[];
   readOnly: boolean;
+  onActivity: (id: string) => void;
   onMove: (id: string, value: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -57,7 +58,10 @@ export function TableLayout({ layout, fields, records, readOnly, onMove }: {
           onDragStart={event => { event.dataTransfer.effectAllowed = "move"; setDragging(record); }}
           onDragEnd={() => { setDragging(null); setTarget(null); }}
           className={`mb-1.5 grid gap-2 rounded-md border bg-card p-2 text-card-foreground ${readOnly ? "" : "cursor-grab active:cursor-grabbing"}`}>
-          <span className="break-words text-sm font-medium">{name}</span>
+          <div className="flex items-start justify-between gap-1">
+            <span className="min-w-0 break-words text-sm font-medium">{name}</span>
+            <button type="button" className="shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => onActivity(record.id)}>{t("calculations.activity")}</button>
+          </div>
           {!board && !value && record.cells[field.id] && <span className="break-all text-xs text-muted-foreground">{String(record.cells[field.id])}</span>}
           {!readOnly && (board ? <TableSelect aria-label={`${name} · ${field.name}`} className="w-full min-w-0 bg-transparent text-xs text-muted-foreground"
             value={value} onValueChange={next => onMove(record.id, next)}>

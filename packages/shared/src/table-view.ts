@@ -3,6 +3,7 @@ import type { TableCellValue, TableField, TableFilter, TableSort } from "./table
 export const DEFAULT_TABLE_VIEW_ID = "default";
 export const TABLE_VIEW_SCHEMA_VERSION = 2 as const;
 export const TABLE_LAYOUT_SCHEMA_VERSION = 3 as const;
+export const TABLE_ENGINE_SCHEMA_VERSION = 4 as const;
 export const TABLE_VIEW_FILTER_LIMIT = 8;
 
 const TEXT_OPERATORS = ["contains", "notContains", "eq", "neq", "empty", "notEmpty"] as const;

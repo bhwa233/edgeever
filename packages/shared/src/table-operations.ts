@@ -1,5 +1,7 @@
+import { TABLE_LAYOUT_SCHEMA_VERSION, TABLE_ENGINE_SCHEMA_VERSION } from "./table-view";
 import {
   addTableField,
+  getTableViews,
   addTableRecord,
   removeTableRecord,
   updateTableCells,
@@ -172,7 +174,25 @@ export const applyTableSchemaOperations = (document: TableDocument, value: unkno
   let next = document;
   for (const valueItem of value) {
     const item = tableObject(valueItem, "operation");
-    if (item.op === "add_field") {
+    if (item.op === "add_timestamp_rule") {
+      const field = next.fields.find(f => f.id === item.fieldId);
+      const target = next.fields.find(f => f.id === item.targetFieldId);
+      const match = getRequiredString(item.value, "value");
+      if (field?.type !== "select" || !field.options?.includes(match) || target?.type !== "datetime"
+        || [field, target].some(f => Object.hasOwn(next.computed ?? {}, f.id))) {
+        throw new StructuredNoteError("invalid_params", "Expected a stored select option and a writable datetime target", 400);
+      }
+      const rule = {
+        trigger: { field: field.id },
+        condition: { op: "eq" as const, left: { field: field.id }, right: match },
+        actions: [{ field: target.id, value: { triggerTime: true as const } }],
+      };
+      const rules = next.rules ?? [];
+      if (!rules.some(existing => JSON.stringify(existing) === JSON.stringify(rule))) {
+        next = { ...next, views: getTableViews(next), rules: [...rules, rule],
+          schemaVersion: next.schemaVersion === TABLE_ENGINE_SCHEMA_VERSION ? TABLE_ENGINE_SCHEMA_VERSION : TABLE_LAYOUT_SCHEMA_VERSION };
+      }
+    } else if (item.op === "add_field") {
       if (next.fields.length >= TABLE_FIELD_LIMIT) throw new StructuredNoteError("table_field_limit", "Table field limit reached", 409);
       const field = tableFieldInput(item.field);
       ensureUniqueTableFieldName(next, field.name);
@@ -274,7 +294,11 @@ export const applyTableOperations = async (
         }
       }
       const cells = await validateTableCells(resolveAttachment, next, item.cells ?? (item.op === "add_record" ? {} : undefined), item.op === "add_record");
-      next = item.op === "add_record" ? addTableRecord(next, recordId, cells) : updateTableCells(next, recordId, cells);
+      try {
+        next = item.op === "add_record" ? addTableRecord(next, recordId, cells, { source: "api" }) : updateTableCells(next, recordId, cells, { source: "api" });
+      } catch (error) {
+        throw new StructuredNoteError("invalid_params", error instanceof Error ? error.message : String(error), 400);
+      }
     }
   }
   if (!parseTableDocument(serializeTableDocument(next))) throw new StructuredNoteError("invalid_params", "Invalid resulting table", 400);

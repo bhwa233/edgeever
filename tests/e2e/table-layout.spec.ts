@@ -202,17 +202,28 @@ for (const { version, offlineUpgrade, name } of [
       await page.getByRole("button", { name: "撤销上次记录修改" }).click();
       await expect(stamp).toHaveAttribute("data-value", "");
     }
-    await page.getByRole("button", { name: "公式与自动化" }).click();
+    await page.getByRole("button", { name: "自动化" }).click();
     await dialog.getByRole("button", { name: "应用" }).click();
     await expect(dialog).toBeHidden();
     const unchanged = await (await page.request.get(`/api/v1/memos/${memo.id}`)).json();
     expect(unchanged.memo.revision).toBe(memo.revision);
     expect(parseTableDocument(unchanged.memo.contentMarkdown)?.schemaVersion).toBe(version);
-    await page.getByRole("button", { name: "公式与自动化" }).click();
-    await choose(dialog.getByLabel("选择公式列"), "进度摘要");
-    await choose(dialog.getByLabel("表达式"), "字段");
-    await choose(dialog.getByLabel("字段", { exact: true }), "状态");
-    await expect(dialog.getByRole("status")).toContainText("待处理");
+    await page.getByRole("button", { name: "编辑字段 进度摘要" }).click();
+    await expect(dialog.getByLabel("字段类型")).toContainText("单选");
+    await expect(dialog.getByLabel("选项", { exact: true })).toBeVisible();
+    await choose(dialog.getByLabel("字段类型"), "公式");
+    await expect(dialog).toHaveCount(1);
+    await expect(dialog.getByLabel("字段名")).toHaveValue("进度摘要");
+    const formula = dialog.locator(".cm-content");
+    await formula.fill('FIELD("状态")');
+    if (version === 2 && !offlineUpgrade) {
+      await expect(formula).toHaveText('FIELD("状态")');
+      await formula.fill('globalThis.fetch("/")');
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "应用" })).toBeDisabled();
+      await formula.fill('FIELD("状态")');
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+    }
     if (version === 2) {
       if (offlineUpgrade) {
         await page.context().setOffline(true);
@@ -228,25 +239,19 @@ for (const { version, offlineUpgrade, name } of [
       expect((await upload).ok()).toBeTruthy();
       const saved = await (await page.request.get(`/api/v1/memos/${memo.id}`)).json();
       expect(parseTableDocument(saved.memo.contentMarkdown)).toMatchObject({
-        ...table, schemaVersion: 3, computed: { summary: { field: "status" } },
+        ...table, schemaVersion: 4, computed: { summary: { field: "status" } },
       });
       return;
     }
+    await dialog.getByRole("button", { name: "应用" }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "自动化", exact: true }).click();
     await dialog.getByRole("button", { name: "新增规则" }).click();
-    await choose(dialog.getByLabel("触发条件"), "状态 · 发生变化");
-    const rule = dialog.locator("section").filter({ hasText: "触发条件" });
-    const expressions = rule.getByLabel("表达式");
-    await choose(expressions.first(), "等于");
-    await choose(expressions.nth(1), "字段");
-    await choose(rule.getByLabel("字段", { exact: true }), "状态");
-    await choose(expressions.nth(2), "文本");
-    await rule.getByRole("textbox").fill("已完成");
-    await rule.getByRole("button", { name: "设置属性" }).click();
-    await choose(rule.getByLabel("设置属性"), "完成时间");
-    await dialog.getByLabel("选择公式列").click();
-    await expect(page.getByRole("option", { name: /^(完成时间|状态)$/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await choose(expressions.last(), "触发时间");
+    await expect(dialog.getByLabel("触发条件")).toContainText("状态");
+    await expect(dialog.getByLabel("变为")).toContainText("已完成");
+    await expect(dialog.getByLabel("设置属性")).toContainText("完成时间");
+    await dialog.getByRole("button", { name: "高级编辑" }).click();
+    await expect(dialog.getByLabel("表达式").last()).toContainText("触发时间");
     await dialog.getByRole("button", { name: "应用" }).click();
     await expect(dialog).toBeHidden();
     await page.getByRole("button", { name: "新建视图" }).click();
@@ -320,12 +325,153 @@ for (const { version, offlineUpgrade, name } of [
       await timestamp.scrollIntoViewIfNeeded();
       await expect(timestamp).toBeInViewport({ ratio: 1 });
       await expect(timestamp).not.toHaveAttribute("data-value", "");
-      await expect(page.getByRole("button", { name: "公式与自动化" })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "自动化" })).toBeInViewport({ ratio: 1 });
       await switchView("交付看板");
     }
     expect(await savedCells()).toEqual(saved);
   } finally {
     await page.context().setOffline(false);
+    await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [memo.id] } });
+  }
+});
+
+test("v4 persists tracked edits, formula column renames and cleanup after reload", async ({ page }) => {
+  test.slow();
+  const version = 3;
+  const { notebooks } = await (await page.request.get("/api/v1/notebooks")).json();
+  const table: TableDocument = {
+    schemaVersion: version,
+    fields: [
+      { id: "name", name: "任务", type: "text" },
+      { id: "status", name: "状态", type: "select", options: ["待处理", "已完成"] },
+      ...(version === 3 ? [{ id: "stamp", name: "完成时间", type: "datetime" as const }] : []),
+      { id: "due", name: "截止日期", type: "date" },
+      { id: "summary", name: "进度摘要", type: "select", options: ["待处理", "已完成"] },
+    ],
+    views: [{ id: "grid", name: "任务清单", match: "all", filters: [], sorts: [] }],
+    records: [{ id: "row", cells: { name: "确认交付", status: "待处理", ...(version === 3 && { stamp: "" }), due: "", summary: "" } }],
+  };
+  const title = `看板验收 ${Date.now()}`;
+  const created = await page.request.post("/api/v1/memos", { data: {
+    notebookId: notebooks[0].id, title, contentMarkdown: serializeTableDocument(table),
+  } });
+  expect(created.ok()).toBeTruthy();
+  const { memo } = await created.json();
+  try {
+    await page.goto("/");
+    const openTable = async () => {
+      await expect(page.getByRole("button", { name: /^(当前|切换到 ).*条笔记/ }).first()).toBeVisible();
+      await page.getByRole("button", { name: "全部笔记", exact: true }).click();
+      await expect(page.getByRole("button", { name: /^当前：.*条笔记/ })).toHaveCount(0);
+      await page.getByPlaceholder("搜索笔记").fill(title);
+      const item = page.locator(`article[data-memo-id="${memo.id}"] button`).first();
+      await expect(item).toBeVisible();
+      await item.click();
+    };
+    await openTable();
+    await expect(page.getByRole("button", { name: "新建视图" })).toBeVisible();
+    const dialog = page.getByRole("dialog");
+    const saved = async () => parseTableDocument((await (await page.request.get(`/api/v1/memos/${memo.id}`)).json()).memo.contentMarkdown);
+    const history = page.getByRole("button", { name: "活动", exact: true });
+    await history.click();
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // Normal uploads are deferred by 30 seconds. Reconnecting flushes the same queue.
+    const flush = async () => {
+      await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+    };
+    await page.getByRole("button", { name: "截止日期", exact: true }).click();
+    await dialog.getByRole("button", { name: "明天" }).click();
+    await flush();
+    await expect.poll(async () => (await saved())?.history?.events.length).toBe(1);
+    await expect.poll(async () => (await saved())?.schemaVersion).toBe(4);
+    await page.getByRole("button", { name: "添加字段" }).click();
+    await choose(dialog.getByLabel("字段类型"), "公式");
+    await expect(dialog).toHaveCount(1);
+    await dialog.getByLabel("字段名").fill("取消后不创建");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "编辑字段 取消后不创建" })).toHaveCount(0);
+    await page.getByRole("button", { name: "添加字段" }).click();
+    await choose(dialog.getByLabel("字段类型"), "公式");
+    await expect(dialog).toHaveCount(1);
+    await dialog.getByLabel("字段名").fill("修改次数");
+    await expect(dialog.getByRole("button", { name: "可视化" })).toHaveCount(0);
+    await expect(dialog.getByText("自定义函数")).toHaveCount(0);
+    await dialog.locator(".cm-content").fill('CHANGE_COUNT("截止日期")');
+    await dialog.getByRole("button", { name: "应用" }).click();
+    await flush();
+    await expect.poll(async () => (await saved())?.fields.at(-1)?.name).toBe("修改次数");
+    await page.reload();
+    await openTable();
+    await page.getByRole("button", { name: "编辑字段 修改次数" }).click();
+    await expect(dialog.getByLabel("字段类型")).toContainText("公式");
+    await expect(dialog.locator(".cm-content")).toHaveText('CHANGE_COUNT("截止日期")');
+    await dialog.getByLabel("字段名").fill("未应用");
+    await dialog.locator(".cm-content").fill("42");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "编辑字段 修改次数" }).click();
+    await expect(dialog.getByLabel("字段类型")).toContainText("公式");
+    await expect(dialog.getByLabel("字段名")).toHaveValue("修改次数");
+    await expect(dialog.locator(".cm-content")).toHaveText('CHANGE_COUNT("截止日期")');
+    await dialog.getByLabel("字段名").fill("日期变更次数");
+    await dialog.getByRole("button", { name: "应用" }).click();
+    await flush();
+    await expect.poll(async () => (await saved())?.fields.at(-1)?.name).toBe("日期变更次数");
+    const renamed = await saved();
+    expect(renamed?.computed?.[renamed.fields.at(-1)!.id]).toEqual({ history: "CHANGE_COUNT", fieldId: "due" });
+    await history.click();
+    await choose(dialog.getByLabel("字段", { exact: true }), "截止日期");
+    await dialog.getByText("更多操作", { exact: true }).click();
+    page.once("dialog", prompt => prompt.accept());
+    await dialog.getByRole("button", { name: /清理历史/ }).click();
+    await expect(dialog.getByText("暂无变更记录")).toBeVisible();
+    await flush();
+    await expect.poll(async () => (await saved())?.history?.deleted.length).toBe(1);
+  } finally {
+    await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [memo.id] } });
+  }
+});
+
+test("anonymous v4 form submission creates one tracked automation event and hides formulas", async ({ page, browser, baseURL }) => {
+  const { notebooks } = await (await page.request.get("/api/v1/notebooks")).json();
+  const table: TableDocument = {
+    schemaVersion: 4,
+    fields: [{ id: "name", name: "Task", type: "text" }, { id: "state", name: "State", type: "text", trackHistory: true },
+      { id: "summary", name: "Internal summary", type: "text" }],
+    computed: { summary: { field: "name" } },
+    rules: [{ trigger: "create", condition: true, actions: [{ field: "state", value: "received" }] }],
+    views: [{ id: "grid", name: "Grid", match: "all", filters: [], sorts: [] }],
+    history: { events: [], deleted: [] }, records: [],
+  };
+  const created = await page.request.post("/api/v1/memos", { data: {
+    notebookId: notebooks[0].id, title: "Form test", contentMarkdown: serializeTableDocument(table),
+  } });
+  expect(created.ok()).toBeTruthy();
+  const { memo } = await created.json();
+  const visitor = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  const path = `/api/v1/memos/${memo.id}/form`;
+  const settings = { enabled: true, passwordProtected: false, title: "Submit task", description: "", submitLabel: "Send task",
+    fields: [{ fieldId: "name", required: true }, { fieldId: "summary", required: false }] };
+  try {
+    const published = await page.request.put(path, { data: settings });
+    expect(published.ok()).toBeTruthy();
+    const { form } = await published.json();
+    const client = await visitor.newPage();
+    await client.goto(`/form/${form.token}`);
+    await client.getByLabel("Task", { exact: true }).fill("Collect feedback");
+    await expect(client.getByText("Internal summary")).toHaveCount(0);
+    const response = client.waitForResponse(r => r.url().endsWith("/submissions"));
+    await client.getByRole("button", { name: "Send task" }).click();
+    expect((await response).status()).toBe(201);
+    const stored = parseTableDocument((await (await page.request.get(`/api/v1/memos/${memo.id}`)).json()).memo.contentMarkdown);
+    expect(stored?.records).toHaveLength(1);
+    expect(stored?.records[0].cells).toMatchObject({ name: "Collect feedback", state: "received" });
+    expect(stored?.history?.events).toMatchObject([{ fieldId: "state", source: "automation", newValue: "received" }]);
+  } finally {
+    await visitor.close();
+    await page.request.put(path, { data: { ...settings, enabled: false } });
     await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [memo.id] } });
   }
 });

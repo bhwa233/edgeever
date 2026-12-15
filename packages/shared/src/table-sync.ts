@@ -1,3 +1,4 @@
+import type { TableHistory } from "./table-history";
 import type { TableDocument, TableRecord } from "./table";
 
 export type TableRowMutation = {
@@ -6,6 +7,7 @@ export type TableRowMutation = {
   expectedContentHash: string;
   mutationId: string;
   editSessionId: string;
+  history?: TableHistory;
   puts: TableRecord[];
   deletes: string[];
 };
@@ -36,3 +38,6 @@ export type TableChangesPage = {
   changes: TableRowChange[];
   next: TableChangeCursor | null;
 };
+
+export type TableHistoryCursor = { revision: number; kind: number; eventId: string };
+export type TableHistoryPage = { history: TableHistory; next: TableHistoryCursor | null };

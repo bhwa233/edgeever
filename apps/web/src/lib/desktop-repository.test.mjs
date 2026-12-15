@@ -800,14 +800,16 @@ describe("desktop repository notes", () => {
     });
   });
 
-  test("keeps board automation outputs in the offline desktop update and its replayable row delta", async () => {
+  for (const version of [3, 4]) test(`keeps board automation outputs in the offline desktop update and its replayable row delta (v${version})`, async () => {
     const { serializeTableDocument, parseTableDocument, updateTableCell, markdownToDoc } = await import("@edgeever/shared");
     const { queuedTableMutation, tableSyncBase } = await import("./table-sync");
+    const tracking = version === 4 ? { trackHistory: true } : {};
     const table = {
-      schemaVersion: 3,
+      schemaVersion: version,
+      ...(version === 4 && { historyRef: 1, history: { events: [], deleted: [] } }),
       fields: [
-        { id: "status", name: "Status", type: "select", options: ["Open", "Done"] },
-        { id: "stamp", name: "Finished", type: "datetime" },
+        { id: "status", name: "Status", type: "select", options: ["Open", "Done"], ...tracking },
+        { id: "stamp", name: "Finished", type: "datetime", ...tracking },
         { id: "summary", name: "Summary", type: "text" },
       ],
       views: [{ id: "board", name: "Board", match: "all", filters: [], sorts: [], layout: { type: "board", fieldId: "status" } }],
@@ -828,7 +830,12 @@ describe("desktop repository notes", () => {
       expect(stored.computed).toEqual(table.computed);
       expect(stored.records[0].cells.stamp).toMatch(/T.*Z$/);
       const delta = await queuedTableMutation(draft, "first");
-      expect(delta.tableSchemaVersion).toBe(3);
+      expect(delta.tableSchemaVersion).toBe(version);
+      if (version === 4) {
+        expect(delta.history).toEqual(edited.history);
+        expect(delta.history.events.map(event => event.source).sort()).toEqual(["automation", "user"]);
+        expect(new Set(delta.history.events.map(event => event.operationId)).size).toBe(1);
+      }
       expect(delta.puts).toEqual(edited.records);
       expect((await queuedTableMutation(draft, "reconnected")).mutationId).toBe(delta.mutationId);
     }, { online: false });

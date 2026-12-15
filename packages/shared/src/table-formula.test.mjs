@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { applyTableRules, checkCalculationTypes, evaluateFormula } from "./table-formula";
 import { applyTableOperations } from "./table-operations";
 
-test("MCP batches run creation and change rules and reject formula assignments atomically", async () => {
+test("shared table batches run creation and change rules and reject formula assignments atomically", async () => {
   const table = {
     schemaVersion: 3, records: [],
     views: [{ id: "grid", name: "Grid", match: "all", filters: [], sorts: [] }],
@@ -52,6 +52,8 @@ test("empty table type checks identify inactive branches and variable assignment
   expect(() => validate({ op: "minutesBetween", left: { field: "date" }, right: { triggerTime: true } })).toThrow("#1.1");
   expect(() => checkCalculationTypes(fields, { number: { op: "multiply", left: 3, right: false } }, [])).toThrow("column-number");
   expect(() => validate({ op: "if", condition: true, yes: { triggerTime: true }, no: null }, "datetime")).not.toThrow();
+  expect(() => checkCalculationTypes(fields, { datetime: { triggerTime: true } }, [])).toThrow("automation");
+  expect(() => checkCalculationTypes(fields, { number: { field: "text", previous: true } }, [])).toThrow("automation");
 });
 import { tableDisplayRecord, tableDocumentToCsv, tableFallbackMarkdown } from "./table";
 
@@ -159,4 +161,66 @@ test("a failed action never partially modifies the edited row and cycles identif
     actions: [{ field: "amount", value: 42 }, { field: "amount", value: "wrong" }] }], {}, null, row, "2026-12-12T00:00:00Z")).toThrow("Amount");
   expect(row.cells.amount).toBe(0);
   expect(() => evaluateFormula({ field: "a" }, row, { a: { field: "b" }, b: { field: "a" } })).toThrow("a -> b -> a");
+});
+
+// Later conditions previously saw the original edit while actions saw prior rule results.
+test("ordered rules share the current result and clearing survives serialization", () => {
+  const fields = [{ id: "state", name: "State", type: "select", options: ["active", "done"] },
+    { id: "count", name: "Count", type: "number" }, { id: "stamp", name: "Stamp", type: "datetime" }];
+  const previous = { id: "row", cells: { state: "active", count: 0, stamp: "2026-12-15T01:00Z" } };
+  const rules = [
+    { trigger: { field: "state" }, condition: true, actions: [{ field: "count", value: 2 }] },
+    { trigger: { field: "state" }, condition: { op: "eq", left: { field: "count" }, right: 2 },
+      actions: [{ field: "state", value: "" }, { field: "stamp", value: null }] },
+  ];
+  for (const nullable of [false, true]) {
+    const table = { schemaVersion: 3, fields, records: [previous], rules,
+      ...(nullable ? { cellEncoding: "nullable-v1" } : {}),
+      views: [{ id: "grid", name: "Grid", filters: [], sorts: [], match: "all" }] };
+    const updated = updateTableCell(table, "row", "state", "done");
+    expect(updated.records[0].cells).toEqual({ state: "", count: 2, stamp: nullable ? null : "" });
+    expect(parseTableDocument(serializeTableDocument(updated))).toEqual(updated);
+    expect(previous.cells.state).toBe("active");
+  }
+});
+
+
+import { parseTableFormula, formatTableFormula, TABLE_FORMULA_FUNCTIONS } from "./table-formula-text";
+test("formula text preserves nested logic and rejects executable JavaScript", () => {
+  const formula = parseTableFormula('IF(EMPTY(PREVIOUS("start")), TRIGGER_TIME(), FIELD("start"))');
+  expect(formula).toEqual({ op: "if", condition: { op: "empty", value: { field: "start", previous: true } }, yes: { triggerTime: true }, no: { field: "start" } });
+  expect(parseTableFormula(formatTableFormula(formula))).toEqual(formula);
+  expect(evaluateFormula(parseTableFormula('FIELD("amount") * 2 + -3'), { id: "row", cells: { amount: 7 } }, {})).toBe(11);
+  for (const text of ['globalThis.fetch("/")', 'FIELD("x"); alert(1)', '(() => 1)()', 'FIELD(...["x"])', 'FIELD("x")["constructor"]', '1e999']) expect(() => parseTableFormula(text)).toThrow();
+});
+
+import { isTableFunction } from "./table-formula";
+test("published functions are pure and calls stay pinned across upgrades", () => {
+  const fn = { name: "Double", version: 1, parameters: ["x"], body: { op: "multiply", left: { field: "x" }, right: 2 } };
+  const next = { ...fn, version: 2, body: { ...fn.body, right: 3 } };
+  const source = 'FN_Double_V1(FIELD("quantity"))';
+  const formula = parseTableFormula(source, [next, fn]);
+  expect(formatTableFormula(formula)).toBe(source);
+  expect(evaluateFormula(formula, { cells: { quantity: 4 } }, {})).toBe(8);
+  expect(evaluateFormula(parseTableFormula(source.replace("V1", "V2"), [fn, next]), { cells: { quantity: 4 } }, {})).toBe(12);
+  expect(() => parseTableFormula("FN_Double_V1()", [fn])).toThrow();
+  expect(isTableFunction({ ...fn, body: null })).toBe(true);
+  for (const body of [{ field: "other" }, { triggerTime: true }, { ...fn.body, variable: "x" }, formula]) {
+    expect(isTableFunction({ ...fn, body })).toBe(false);
+  }
+  expect(() => checkCalculationTypes([{ id: "total", type: "number" }, { id: "quantity", type: "text" }], { total: formula }, [])).toThrow();
+});
+
+test("every catalog signature parses and round-trips with the advertised arity", () => {
+  const names = new Set();
+  for (const fn of TABLE_FORMULA_FUNCTIONS) {
+    expect(names.has(fn.name)).toBe(false);
+    names.add(fn.name);
+    expect(fn.argumentTypes).toHaveLength(fn.arguments.length);
+    expect(fn.returns).toBeTruthy();
+    const args = fn.arguments.map(name => JSON.stringify(name));
+    const parsed = parseTableFormula(fn.name + "(" + args.join(", ") + ")");
+    expect(parseTableFormula(formatTableFormula(parsed))).toEqual(parsed);
+    expect(() => parseTableFormula(fn.name + "(" + [...args, "0"].join(", ") + ")")).toThrow();
+  }
 });

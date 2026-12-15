@@ -9,7 +9,7 @@ import { AI_ASSISTANT_LAUNCHER_POSITION } from "@/lib/ai-assistant-launcher";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { CalendarDays, Check, ChevronLeft, Copy, Download, ExternalLink, FileText, Form, Hash, Link2, List, Paperclip, Pencil, Plus, RefreshCw, Sparkles, SquareCheck, Table2, Trash2, Type, Undo2, X } from "lucide-react";
+import { Sigma, CalendarClock, CalendarDays, Check, ChevronLeft, Copy, Download, ExternalLink, FileText, Form, Hash, Link2, List, Paperclip, Pencil, Plus, RefreshCw, Sparkles, SquareCheck, Table2, Trash2, Type, Undo2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addTableField,
@@ -30,6 +30,7 @@ import {
   listTableAttachmentResourceIds,
   TABLE_ATTACHMENT_LIMIT,
   TABLE_FIELD_LIMIT,
+  TABLE_ENGINE_SCHEMA_VERSION,
   TABLE_FIELD_TYPES,
   TABLE_RECORD_LIMIT,
   tableAttachmentUrl,
@@ -43,7 +44,6 @@ import {
   type TableDocument,
   type TableField,
   type TableFieldType,
-  type NamedTableView,
   type TableRecord,
 } from "@edgeever/shared";
 import { AiSidebar, readAiSidebarOpen, writeAiSidebarOpen } from "@/components/ai-sidebar/AiSidebar";
@@ -54,16 +54,12 @@ import { TableCellPopover } from "@/components/TableCellPopover";
 import { TableFormDialog } from "@/components/dialogs/TableFormDialog";
 import { TableViewControls } from "@/components/TableViewControls";
 import { TableLayout } from "@/components/TableLayout";
-import { TableCalculations } from "@/components/TableCalculations";
-import { calculationFields, tableDisplayRecord, parseTableDocumentJson } from "@edgeever/shared";
+import { TableHistoryDialog } from "./TableHistoryDialog";
+import { InlineFormula, TableCalculations } from "@/components/TableCalculations";
+import { clearTableHistory, calculationFields, tableDisplayRecord, parseTableDocumentJson } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, ApiRequestError, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
@@ -117,7 +113,7 @@ const TABLE_ROW_ESTIMATE = 41;
 const TABLE_ROW_OVERSCAN = 6;
 const TABLE_FIELD_WIDTH = 160;
 const TABLE_ATTACHMENT_WIDTH = 240;
-const TABLE_ACTION_WIDTH = 48;
+const TABLE_ACTION_WIDTH = 118;
 
 const VirtualRowGap = ({ height, columns }: { height: number; columns: number }) =>
   height > 0 ? <tr aria-hidden="true"><td colSpan={columns} style={{ height }} /></tr> : null;
@@ -127,7 +123,7 @@ const readTableViewSelection = (id: string) => {
   try { return window.localStorage.getItem(viewSelectionKey(id)); } catch { return null; }
 };
 
-const FIELD_ICONS = { text: Type, number: Hash, checkbox: SquareCheck, date: CalendarDays, datetime: CalendarDays, select: List, url: Link2, attachment: Paperclip };
+const FIELD_ICONS = { text: Type, number: Hash, checkbox: SquareCheck, date: CalendarDays, datetime: CalendarClock, select: List, url: Link2, attachment: Paperclip, formula: Sigma };
 
 const optionText = (field: TableField) => (field.options ?? []).join(", ");
 
@@ -140,90 +136,120 @@ const displayCell = (field: TableField, value: TableCellValue) => {
   return String(value);
 };
 
-const FieldHeader = ({
-  document,
-  field,
-  readOnly,
-  onChange,
-}: {
+type FieldEditorProps = {
   document: TableDocument;
-  field: TableField;
+  field?: TableField;
   readOnly: boolean;
-  onChange: (document: TableDocument) => void;
-}) => {
-  const { t } = useTranslation();
-  const [name, setName] = useState(field.name);
-  const [options, setOptions] = useState(optionText(field));
-  const Icon = FIELD_ICONS[field.type];
-  const fieldBound = getTableViews(document).some(view => view.layout?.fieldId === field.id) || calculationFields(document).has(field.id);
-  useEffect(() => setName(field.name), [field.name]);
-  useEffect(() => setOptions(optionText(field)), [field.id, field.options]);
-  const commitName = () => {
-    const next = name.trim();
-    if (next && next !== field.name) onChange(updateTableField(document, field.id, { name: next }));
-    else setName(field.name);
-  };
-  const commitOptions = () => onChange(updateTableField(document, field.id, { options: parseOptionText(options) }));
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm"
-          type="button"
-          className="flex w-full min-w-36 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
-          aria-label={t("structuredTable.editField", { name: field.name })}
-          disabled={readOnly}
-        >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate">{field.name}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64 space-y-2 p-2">
-        <label className="block space-y-1 text-xs text-slate-500">
-          <span>{t("structuredTable.fieldName")}</span>
-          <Input value={name} onChange={(event) => setName(event.target.value)} onBlur={commitName} aria-label={t("structuredTable.fieldName")} />
-        </label>
-        <label className="block space-y-1 text-xs text-slate-500">
-          <span>{t("structuredTable.fieldType")}</span>
-          <TableSelect
-            className={`${controlClassName} w-full`}
-            value={field.type}
-            disabled={fieldBound}
-            aria-label={t("structuredTable.fieldType")}
-            onValueChange={next => onChange(updateTableField(document, field.id, { type: next as TableFieldType }))}
-          >
-            {TABLE_FIELD_TYPES.map((type) => <TableOption key={type} value={type}>{type === "datetime" ? t("calculations.datetime") : t(`structuredTable.types.${type}`)}</TableOption>)}
-          </TableSelect>
-        </label>
-        {field.type === "select" ? (
-          <label className="block space-y-1 text-xs text-slate-500">
-            <span>{t("structuredTable.selectOptions")}</span>
-            <Input
-              value={options}
-              placeholder={t("structuredTable.selectOptionsHint")}
-              aria-label={t("structuredTable.selectOptions")}
-              onChange={(event) => setOptions(event.target.value)}
-              onBlur={commitOptions}
-            />
-          </label>
-        ) : null}
-        {field.type === "text" && !window.edgeeverDesktop?.isAvailable && (
-          <DropdownMenuItem onSelect={() => onChange(setTablePageField(document, field.page ? null : field.id))}>
-            <FileText className="size-4" />
-            {t(field.page ? "structuredTable.disablePages" : "structuredTable.enablePages")}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem
-          disabled={fieldBound || document.fields.length <= 1}
-          onSelect={() => onChange(removeTableField(document, field.id))}
-        >
-          <Trash2 className="h-4 w-4" />
-          {t("structuredTable.deleteField")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  commit: (next: TableDocument, formula?: boolean) => Promise<boolean>;
 };
+
+function FieldHeader({ document, field, readOnly, commit }: FieldEditorProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const computed = !!field && Object.hasOwn(document.computed ?? {}, field.id);
+  const Icon = !field ? Plus : FIELD_ICONS[computed ? "formula" : field.type];
+  const full = !field && document.fields.length >= TABLE_FIELD_LIMIT;
+  const title = field ? t("structuredTable.editField", { name: field.name }) :
+    t(full ? "structuredTable.fieldLimit" : "structuredTable.addField");
+  return <Popover open={open} onOpenChange={setOpen}>
+    <PopoverTrigger asChild>
+      <Button variant={field ? "ghost" : "outline"} size="sm" type="button" aria-label={title} disabled={readOnly || full}
+        className={field ? "flex w-full min-w-36 justify-start gap-1.5 px-2 text-xs font-medium" : undefined}>
+        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="truncate">{field?.name ?? title}</span>
+      </Button>
+    </PopoverTrigger>
+    <PopoverContent align={field ? "start" : "end"} aria-label={title} className="w-72 max-w-[calc(100vw-1rem)] space-y-2 p-3">
+      {open && <FieldEditor document={document} field={field} commit={commit} close={() => setOpen(false)} />}
+    </PopoverContent>
+  </Popover>;
+}
+
+function FieldEditor({ document, field, commit, close }: Omit<FieldEditorProps, "readOnly"> & { close: () => void }) {
+  const { t } = useTranslation();
+  const computed = !!field && Object.hasOwn(document.computed ?? {}, field.id);
+  const [name, setName] = useState(field?.name ?? "");
+  const [options, setOptions] = useState(field ? optionText(field) : "");
+  const [type, setType] = useState<TableFieldType | "formula">(computed ? "formula" : field?.type ?? "text");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const bound = !!field && (getTableViews(document).some(view => view.layout?.fieldId === field.id)
+    || calculationFields(document).has(field.id));
+  const save = async (build: () => TableDocument) => {
+    setBusy(true);
+    try { if (await commit(build())) close(); }
+    catch (failure) { setError(String(failure)); }
+    finally { setBusy(false); }
+  };
+  const apply = () => {
+    if (type === "formula") return;
+    const nextName = name.trim() || (field ? "" : t("structuredTable.newField", { index: document.fields.length + 1 }));
+    if (!nextName || document.fields.some(f => f.id !== field?.id && f.name === nextName)) {
+      setError(t("calculations.uniqueName"));
+      return;
+    }
+    let base = document;
+    if (field && computed) {
+      const formulas = { ...document.computed };
+      delete formulas[field.id];
+      base = { ...document, computed: formulas };
+      if (type !== field.type && (calculationFields(base).has(field.id)
+        || document.records.some(row => row.cells[field.id] != null && row.cells[field.id] !== ""))) {
+        setError(t("calculations.restoreFirst"));
+        return;
+      }
+      if (!window.confirm(t("calculations.confirmRestore"))) return;
+    }
+    const patch = { name: nextName, type, ...(type === "select" && { options: parseOptionText(options) }) };
+    void save(() => field ? updateTableField(base, field.id, patch) : addTableField(base, { id: createTableId("fld"), ...patch }));
+  };
+  return <>
+    <label className="block space-y-1 text-xs text-muted-foreground">
+      <span>{t("structuredTable.fieldName")}</span>
+      <Input aria-label={t("structuredTable.fieldName")} value={name} placeholder={t("structuredTable.fieldName")}
+        onChange={event => { setName(event.target.value); setError(""); }} />
+    </label>
+    <label className="block space-y-1 text-xs text-muted-foreground">
+      <span>{t("structuredTable.fieldType")}</span>
+      <TableSelect className={`${controlClassName} w-full`} aria-label={t("structuredTable.fieldType")}
+        value={type} disabled={bound && !computed} onValueChange={value => { setType(value as typeof type); setError(""); }}>
+        {[...TABLE_FIELD_TYPES, "formula" as const].map(item => {
+          if (item === "formula" && (field?.page || field?.type === "attachment")) return null;
+          const Icon = FIELD_ICONS[item];
+          const label = item === "formula" ? t("calculations.textMode")
+            : item === "datetime" ? t("calculations.datetime") : t("structuredTable.types." + item);
+          return <TableOption key={item} value={item}>
+            <span className="flex items-center gap-2">
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              {label}
+            </span>
+          </TableOption>;
+        })}
+      </TableSelect>
+    </label>
+    {type === "select" && <label className="block space-y-1 text-xs text-muted-foreground">
+      <span>{t("structuredTable.selectOptions")}</span>
+      <Input value={options} placeholder={t("structuredTable.selectOptionsHint")} aria-label={t("structuredTable.selectOptions")}
+        onChange={event => setOptions(event.target.value)} />
+    </label>}
+    {type === "formula" ? <InlineFormula document={document} formulaId={field?.id ?? ""} name={name}
+      close={close} commit={next => commit(next, true)} /> :
+      <div className="flex justify-end"><Button size="sm" disabled={busy} onClick={apply}>{t("structuredTable.views.apply")}</Button></div>}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    {field && <div className="border-t pt-1">
+      {field.type === "text" && type === "text" && !computed && !window.edgeeverDesktop?.isAvailable && (
+        <Button variant="ghost" size="sm" className="w-full justify-start" disabled={busy}
+          onClick={() => void save(() => setTablePageField(document, field.page ? null : field.id))}>
+          <FileText className="size-4" />{t(field.page ? "structuredTable.disablePages" : "structuredTable.enablePages")}
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" className="w-full justify-start" disabled={busy || bound || document.fields.length <= 1}
+        onClick={() => void save(() => removeTableField(document, field.id))}>
+        <Trash2 className="size-4" />{t("structuredTable.deleteField")}
+      </Button>
+    </div>}
+  </>;
+}
 
 const attachmentItems = (value: TableCellValue): TableAttachment[] => Array.isArray(value) ? value : [];
 
@@ -421,7 +447,6 @@ const AttachmentCell = ({
 };
 
 const RecordCell = ({
-  document,
   field,
   record,
   active,
@@ -440,7 +465,6 @@ const RecordCell = ({
   uploadState,
   onUploadState,
 }: {
-  document: TableDocument;
   field: TableField;
   record: TableRecord;
   active: boolean;
@@ -691,6 +715,28 @@ export const TableEditorPane = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  const [activityRow, setActivityRow] = useState<string | null>(null);
+  const capability = useQuery({
+    queryKey: ["table-activity-version", memo.id],
+    queryFn: async () => (await api.getInstanceHealth()).tableSchemaVersion ?? 0,
+    enabled: !readOnly && !!document && document.schemaVersion < TABLE_ENGINE_SCHEMA_VERSION && !window.edgeeverDesktop?.isAvailable,
+    staleTime: 300000, retry: false,
+  });
+  const withActivity = (table: TableDocument): TableDocument => {
+    if (table.schemaVersion !== TABLE_ENGINE_SCHEMA_VERSION && (capability.data ?? 0) < TABLE_ENGINE_SCHEMA_VERSION) return table;
+    if (table.historyRef !== undefined && !table.history) throw new Error(t("calculations.activityMissing"));
+    const fields = table.fields.map(field => {
+      if (Object.hasOwn(table.computed ?? {}, field.id)) {
+        if (!field.trackHistory) return field;
+        const next = { ...field };
+        delete next.trackHistory;
+        return next;
+      }
+      return field.trackHistory ? field : { ...field, trackHistory: true };
+    });
+    return { ...table, schemaVersion: TABLE_ENGINE_SCHEMA_VERSION, views: getTableViews(table), fields,
+      history: table.history ?? { events: [], deleted: [] } };
+  };
   const [undoDocument, setUndoDocument] = useState<TableDocument | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -783,10 +829,10 @@ export const TableEditorPane = ({
     const current = documentRef.current;
     if (!current) return;
     try {
-      const next = apply(current);
+      const next = apply(withActivity(current));
       if (next === current) return;
       changeDocument(next);
-      setUndoDocument(current);
+      setUndoDocument(next.schemaVersion !== current.schemaVersion ? withActivity(current) : current);
     } catch (error) {
       setEditError(String(error));
     }
@@ -1039,7 +1085,7 @@ export const TableEditorPane = ({
     ? t("structuredTable.recordCountFiltered", { count: visibleRecords.length, total: document.records.length })
     : t("structuredTable.recordCount", { count: document.records.length });
   const saveLabel = saveError ? saveError : saving ? t("structuredTable.saving") : dirty ? t("structuredTable.unsaved") : !readOnly && document ? t("structuredTable.saved") : "";
-  const fieldLimitReached = document.fields.length >= TABLE_FIELD_LIMIT;
+  const commitField = (next: TableDocument, formula = false) => commitDefinition(formula ? withActivity(next) : next, activeView.id);
   const recordLimitReached = document.records.length >= TABLE_RECORD_LIMIT;
 
   const refreshBlocked = refreshing || saving || dirty || Boolean(editing) || isLocalMemoId(memo.id);
@@ -1080,7 +1126,6 @@ export const TableEditorPane = ({
 
   const renderRecordCell = (field: TableField, record: TableRecord) => (
     <RecordCell
-      document={document}
       field={field}
       record={record}
       active={editing?.recordId === record.id && editing.fieldId === field.id}
@@ -1094,14 +1139,14 @@ export const TableEditorPane = ({
         const existing = attachmentItems(rowRecord?.cells[field.id] ?? null);
         if (!current || !rowRecord || !current.fields.some((candidate) => candidate.id === field.id && candidate.type === "attachment")
           || existing.length >= TABLE_ATTACHMENT_LIMIT || existing.some((item) => item.resourceId === attachment.resourceId)) return false;
-        changeDocument(updateTableCell(current, record.id, field.id, [...existing, attachment]));
+        changeDocument(updateTableCell(withActivity(current), record.id, field.id, [...existing, attachment]));
         return true;
       }}
       onRemove={(resourceId) => {
         const current = documentRef.current;
         const rowRecord = current?.records.find((item) => item.id === record.id);
         if (!current || !rowRecord) return;
-        const next = updateTableCell(current, record.id, field.id,
+        const next = updateTableCell(withActivity(current), record.id, field.id,
           attachmentItems(rowRecord.cells[field.id] ?? null).filter((item) => item.resourceId !== resourceId));
         changeDocument(next);
         // The active snapshot may still need this file. Its acknowledgement
@@ -1161,6 +1206,8 @@ export const TableEditorPane = ({
   };
 
   const renderRecordActions = (recordId: string) => (
+    <div className="flex items-center gap-1">
+    <Button size="sm" variant="ghost" onClick={() => setActivityRow(recordId)}>{t("calculations.activity")}</Button>
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -1176,6 +1223,7 @@ export const TableEditorPane = ({
       </TooltipTrigger>
       <TooltipContent>{t("structuredTable.deleteRecord")}</TooltipContent>
     </Tooltip>
+    </div>
   );
 
   const exportCsv = () => {
@@ -1255,26 +1303,7 @@ export const TableEditorPane = ({
           <Download className="h-4 w-4" />
           {t("structuredTable.exportCsv")}
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={readOnly || fieldLimitReached}
-              aria-label={fieldLimitReached ? t("structuredTable.fieldLimit") : t("structuredTable.addField")}
-              onClick={() => changeDocument(addTableField(document, {
-                id: createTableId("fld"),
-                name: t("structuredTable.newField", { index: document.fields.length + 1 }),
-                type: "text",
-              }))}
-            >
-              <Plus className="h-4 w-4" />
-              {t("structuredTable.addField")}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{fieldLimitReached ? t("structuredTable.fieldLimit") : t("structuredTable.addField")}</TooltipContent>
-        </Tooltip>
+        <FieldHeader document={document} readOnly={readOnly} commit={commitField} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -1298,10 +1327,18 @@ export const TableEditorPane = ({
           onSelect={selectView} onCommit={(next, selected) => commitDefinition(saveTableViews(document, next), selected)} /></div>
         {!readOnly && undoDocument && <Tooltip>
           <TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label={t("calculations.undo")}
-            disabled={!!editing} onClick={() => changeDocument(undoDocument)}><Undo2 /></Button></TooltipTrigger>
+            disabled={!!editing} onClick={() => {
+              const retained = new Set(undoDocument.history?.events.map(event => event.id));
+              const added = document.history?.events.filter(event => !retained.has(event.id)).map(event => event.id);
+              changeDocument(document.history && added?.length
+                ? { ...undoDocument, history: clearTableHistory(document.history, added) } : undoDocument);
+            }}><Undo2 /></Button></TooltipTrigger>
           <TooltipContent>{t("calculations.undo")}</TooltipContent>
         </Tooltip>}
-        {!readOnly && <TableCalculations document={document} commit={next => commitDefinition(next, activeView.id)} />}
+        {activityRow && <TableHistoryDialog key={activityRow} document={document} recordId={activityRow}
+          close={() => setActivityRow(null)} readOnly={readOnly} commit={next => commitDefinition(next, activeView.id)} />}
+        {!readOnly && <TableCalculations key={memo.id} document={document}
+          commit={next => commitDefinition(withActivity(next), activeView.id)} />}
       </div>
       {conflict && <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm text-destructive">
         <span>{t("calculations.conflict")}</span>
@@ -1329,7 +1366,7 @@ export const TableEditorPane = ({
         onOpenChange={setFormOpen}
       />
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-        {activeView.layout ? <TableLayout key={activeView.id} layout={activeView.layout} fields={document.fields}
+        {activeView.layout ? <TableLayout onActivity={setActivityRow} key={activeView.id} layout={activeView.layout} fields={document.fields}
           records={visibleRecords} readOnly={readOnly || Object.hasOwn(document.computed ?? {}, activeView.layout.fieldId)}
           onMove={(id, value) => editRecord(table => updateTableCell(table, id, activeView.layout!.fieldId, value))} /> : <>
         <table
@@ -1345,10 +1382,7 @@ export const TableEditorPane = ({
             <tr>
               {document.fields.map((field) => (
                 <th key={field.id} scope="col" className="border-b border-slate-200 bg-muted/40 px-2 py-1 text-left font-medium">
-                  <FieldHeader document={document} field={field} readOnly={readOnly} onChange={next => {
-                    if (next.schemaVersion === document.schemaVersion) changeDocument(next);
-                    else void commitDefinition(next, activeView.id).catch(error => setEditError(String(error)));
-                  }} />
+                  <FieldHeader document={document} field={field} readOnly={readOnly} commit={commitField} />
                 </th>
               ))}
               <th scope="col" className="border-b border-slate-200 bg-muted/40" />

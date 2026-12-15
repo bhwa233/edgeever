@@ -2,6 +2,7 @@ import { isValidMemoShareSlug, PUBLISHED_NOTE_BODY_FONTS } from "./sharing";
 import { z } from "zod";
 import {
   MAX_NOTE_PROSE_CSS_BYTES,
+  NOTE_PROSE_CODE_COLLAPSE_STYLES,
   NOTE_PROSE_PALETTE_CHOICES,
 } from "./note-prose";
 import {
@@ -37,6 +38,7 @@ export const NotebookUpdateSchema = z.object({
   isBold: z.boolean().optional(),
   iconInverted: z.boolean().optional(),
   rowInverted: z.boolean().optional(),
+  hiddenFromAllNotes: z.boolean().optional(),
 });
 
 export const MemoCreateSchema = z.object({
@@ -640,6 +642,8 @@ export const NoteProseUpdateSchema = z.object({
     light: noteProseCustomColorSetSchema,
     dark: noteProseCustomColorSetSchema,
   }).nullable().optional(),
+  codeCollapseStyle: z.enum(NOTE_PROSE_CODE_COLLAPSE_STYLES).nullable().optional(),
+  codeCollapseMinLines: z.union([z.literal(0), z.literal(4), z.literal(8), z.literal(12)]).nullable().optional(),
 }).refine((input) => Object.values(input).some((value) => value !== undefined), {
   message: "At least one field is required.",
 });

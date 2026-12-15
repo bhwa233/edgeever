@@ -19,10 +19,12 @@ import {
   tableFallbackMarkdown,
   updateTableCell,
   updateTableField,
+  getTablePageField,
   getTableSummary,
   getTableViews,
   isCalendarDate,
   saveTableViews,
+  setTablePageField,
 } from "./table.ts";
 
 describe("structured table documents", () => {
@@ -236,4 +238,55 @@ test("metadata rejects markers the full parser cannot read", () => {
     expect(parseTableDocument(marker(raw))).toBeNull();
     expect(parseTableDocumentMetadata(marker(raw))).toBeNull();
   }
+});
+
+test("row note entry supports any single text column and stays mutually exclusive", () => {
+  let doc = addTableField(createDefaultTableDocument(), { id: "fld_notes", name: "Notes", type: "text" });
+  doc = updateTableField(doc, "fld_name", { type: "number" });
+  expect(getTablePageField(doc)).toBeNull();
+  expect(getTablePageField(setTablePageField(doc, "fld_name"))).toBeNull();
+
+  doc = setTablePageField(doc, "fld_notes");
+  expect(getTablePageField(doc)?.id).toBe("fld_notes");
+  const roundTrip = parseTableDocument(serializeTableDocument(doc));
+  expect(getTablePageField(roundTrip)?.id).toBe("fld_notes");
+  expect(getTablePageField(parseTableDocumentMetadata(serializeTableDocument(doc)))?.id).toBe("fld_notes");
+
+  doc = addTableField(doc, { id: "fld_alt", name: "Alt", type: "text", page: true });
+  expect(getTablePageField(doc)?.id).toBe("fld_notes");
+  expect(doc.fields.find((field) => field.id === "fld_alt")?.page).toBeUndefined();
+
+  doc = setTablePageField(doc, "fld_alt");
+  expect(getTablePageField(doc)?.id).toBe("fld_alt");
+  expect(doc.fields.find((field) => field.id === "fld_notes")?.page).toBeUndefined();
+
+  const disabled = setTablePageField(doc, null);
+  expect(getTablePageField(disabled)).toBeNull();
+  expect(disabled.fields.find((field) => field.id === "fld_alt")?.page).toBe(false);
+
+  const duplicateRaw = JSON.stringify({
+    ...doc,
+    fields: doc.fields.map((field) => field.type === "text" ? { ...field, page: true } : field),
+  });
+  const parsed = parseTableDocument("<!-- edgeever-table-v1:" + Base64.encodeURI(duplicateRaw) + " -->");
+  expect(parsed?.fields.filter((field) => field.page === true).map((field) => field.id)).toEqual(["fld_notes"]);
+});
+
+
+test("v3 layouts and datetime fields preserve mutually exclusive row note columns", () => {
+  let doc = addTableField(createDefaultTableDocument(), { id: "fld_notes", name: "Notes", type: "text" });
+  doc = addTableField(doc, { id: "fld_started", name: "Started", type: "datetime" });
+  doc = setTablePageField(doc, "fld_name");
+  const grid = getTableViews(doc)[0];
+  doc = saveTableViews(doc, [grid, { ...grid, id: "board", name: "Board", layout: { type: "board", fieldId: "fld_status" } }]);
+  doc = updateTableCell(doc, "rec_sample", "fld_started", "2026-12-15T09:00:00+08:00");
+  const roundTrip = parseTableDocument(serializeTableDocument(doc));
+  expect(roundTrip.schemaVersion).toBe(3);
+  expect(getTablePageField(roundTrip)?.id).toBe("fld_name");
+  expect(getTableViews(roundTrip)[1].layout).toEqual({ type: "board", fieldId: "fld_status" });
+  expect(roundTrip.records).toEqual(doc.records);
+  const changed = updateTableField(roundTrip, "fld_name", { type: "number" });
+  expect(getTablePageField(changed)).toBeNull();
+  expect(changed.schemaVersion).toBe(3);
+  expect(getTablePageField(setTablePageField(changed, "fld_notes"))?.id).toBe("fld_notes");
 });

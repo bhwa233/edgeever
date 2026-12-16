@@ -32,6 +32,10 @@ export const zhTW = {
   datePicker: { choose: "選擇日期", tomorrow: "明天", clear: "清除", hour: "小時", minute: "分鐘", year: "年份", month: "月份" },
   structuredTable: {
     ...shared.structuredTable,
+    columnProperties: "屬性",
+    moveColumnUp: "上移「{{name}}」",
+    moveColumnDown: "下移「{{name}}」",
+    resizeColumn: "調整「{{name}}」欄寬",
     views: {
       grid: "表格", board: "看板", calendar: "日曆", unassigned: "未分組", unscheduled: "未排程", today: "今天", previousMonth: "上個月", nextMonth: "下個月",
       label: "檢視",

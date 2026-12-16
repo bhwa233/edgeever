@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { getTableViewColumns, parseTableDocument, serializeTableDocument } from "@edgeever/shared";
 import { AppError } from "./app-error";
 import { applyDiagramOperations, parseDiagramMemoIr } from "./mcp-diagram-tools";
-import { applyTableSchemaOperations, applyMcpTableOperations } from "./mcp-table-tools";
+import { applyTableSchemaOperations, tableCellPatch } from "./mcp-table-tools";
 
 const diagram = () => ({ schemaVersion: 1, kind: "mind-map", theme: "marine", structure: "tree", nodes: [
   { id: "root", label: "Root", shape: "topic", x: 10, y: 20, width: 100, height: 40 },
@@ -36,20 +35,6 @@ describe("MCP adapters for shared structured operations", () => {
     expect(result.document.edges).toHaveLength(0);
   });
 
-  test("isolates layouts by view and rejects invalid batches without mutating the table", () => {
-    const original = { ...table(), schemaVersion: 2, views: ["one", "two"].map(id =>
-      ({ id, name: id, match: "all", filters: [], sorts: [] })) };
-    const change = { op: "update_view_layout", viewId: "two", fieldId: "name", width: 240, rowHeight: "high" };
-    const result = applyTableSchemaOperations(original, [change]);
-    expect(result.views[0]).toEqual(original.views[0]);
-    expect(result.views[1].columns).toEqual([{ fieldId: "name", width: 240 }]);
-    for (const patch of [{ width: 0 }, { hidden: true }, { viewId: "other" }, { freezeThrough: "missing" },
-      { rowHeight: "unknown" }, { sorts: [{ fieldId: "name", direction: "invalid" }] }]) {
-      expect(() => applyTableSchemaOperations(original, [change, { ...change, ...patch }])).toThrow(AppError);
-    }
-    expect(original.views[1].columns).toBeUndefined();
-  });
-
   test("shares schema validation without mutating the old table", () => {
     const current = table();
     const result = applyTableSchemaOperations(current, [
@@ -62,43 +47,15 @@ describe("MCP adapters for shared structured operations", () => {
     expect(() => applyTableSchemaOperations(current, [{ op: "add_field", field: { name: "name", type: "text" } }])).toThrow(AppError);
   });
 
-  test("column layout upgrades old tables and survives independent view and schema edits", () => {
-    const old = table();
-    const columns = [{ fieldId: "name", width: 320 }];
-    const arranged = applyTableSchemaOperations(old, [
-      { op: "upsert_view", view: { id: "default", columns } },
-      { op: "upsert_view", view: { id: "copy", name: "Copy", rowHeight: "auto", columns } },
-      { op: "upsert_view", view: { id: "default", name: "Roadmap" } },
-      { op: "add_field", field: { type: "text", name: "Owner" } },
-    ]);
-    const owner = arranged.fields[1].id;
-    const moved = applyTableSchemaOperations(arranged, [
-      { op: "upsert_view", view: { id: "copy", columns: [{ fieldId: owner }, { fieldId: "name", width: 96 }] } },
-    ]);
-    const restored = parseTableDocument(serializeTableDocument(moved));
-    expect(restored.views[0].columns).toEqual(columns);
-    expect(getTableViewColumns(restored.fields, restored.views[0])).toEqual([...columns, { fieldId: owner }]);
-    expect(restored.views[1].rowHeight).toBe("auto");
-    expect(restored.views[1].columns).toEqual([{ fieldId: owner }, { fieldId: "name", width: 96 }]);
-    expect(restored.records[0].cells.name).toBe("Keep");
-    const removed = applyTableSchemaOperations(restored, [{ op: "remove_field", fieldId: owner }]);
-    expect(removed.views[1].columns).toEqual([{ fieldId: "name", width: 96 }]);
-    for (const invalid of [[{ fieldId: "missing" }], [...columns, ...columns], [{ fieldId: "name", width: 0 }]]) {
-      expect(() => applyTableSchemaOperations(old, [{ op: "upsert_view", view: { id: "default", columns: invalid } }])).toThrow(AppError);
-    }
-  });
-
   test("uses the database ownership check for attachment cells and rejects invalid cell types", async () => {
     const current = table();
     current.fields.push({ id: "attachment", name: "File", type: "attachment" });
     const bindings = [];
     const db = { prepare: () => ({ bind: (...args) => { bindings.push(args); return { first: async () => ({ id: "res", filename: "file.pdf", mime_type: "application/pdf", byte_size: 12 }) }; } }) };
-    const patch = cells => applyMcpTableOperations(db, "memo", current, [{ op: "update_record", recordId: "row", cells }]);
-    const { document } = await patch({ attachment: ["res"] });
-    const cells = document.records[0].cells;
+    const cells = await tableCellPatch(db, "memo", current, { attachment: ["res"] }, false);
     expect(bindings).toEqual([["res", "memo"]]);
     expect(cells.attachment).toEqual([{ resourceId: "res", filename: "file.pdf", mimeType: "application/pdf", byteSize: 12 }]);
-    await expect(patch({ name: 12 })).rejects.toBeInstanceOf(AppError);
-    await expect(patch({ attachment: ["res", "res"] })).rejects.toMatchObject({ code: "invalid_params" });
+    await expect(tableCellPatch(db, "memo", current, { name: 12 }, false)).rejects.toBeInstanceOf(AppError);
+    await expect(tableCellPatch(db, "memo", current, { attachment: ["res", "res"] }, false)).rejects.toMatchObject({ code: "invalid_params" });
   });
 });

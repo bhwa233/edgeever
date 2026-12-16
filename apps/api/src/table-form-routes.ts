@@ -93,10 +93,7 @@ const publicFields = (form: TableFormRow, document: Pick<TableDocument, "fields"
       type: field.type,
       required: setting.required,
     };
-    if (field.type === "select") {
-      view.options = field.options ?? [];
-      if (field.optionColors) view.optionColors = field.optionColors;
-    }
+    if (field.type === "select") view.options = field.options ?? [];
     return [view];
   });
 };

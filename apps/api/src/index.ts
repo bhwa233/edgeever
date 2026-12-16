@@ -12,7 +12,7 @@ import {
   markdownToDoc,
   normalizeTags,
   parseTableDocument,
-  TABLE_ENGINE_SCHEMA_VERSION,
+  TABLE_VIEW_SCHEMA_VERSION,
 } from "@edgeever/shared";
 import { POSTER_RENDER_EVENTS_PATH } from "@edgeever/shared/poster-render-events";
 import { Hono } from "hono";
@@ -292,12 +292,11 @@ app.get("/api/health", async (c) => {
   }
 
   const runtime = c.env.EDGE_EVER_RUNTIME ?? "cloudflare-workers";
-  const migration = await getAppliedMigration(c.env);
 
   return c.json({
     ok: true,
     name: "edgeever",
-    tableSchemaVersion: Number(migration) >= 122 ? TABLE_ENGINE_SCHEMA_VERSION : 3,
+    tableSchemaVersion: TABLE_VIEW_SCHEMA_VERSION,
     runtime,
     ...(runtime === "self-hosted-bun"
       ? {
@@ -309,7 +308,7 @@ app.get("/api/health", async (c) => {
     build: INSTANCE_BUILD_ID.slice(0, 12),
     deployment: resolveInstanceDeploymentMetadata(c.env),
     deploymentVersionCreatedAt: resolveDeploymentVersionCreatedAt(c.env),
-    migration,
+    migration: await getAppliedMigration(c.env),
     storage: {
       database: c.env.storage.diagnostics.database,
       resources: c.env.storage.diagnostics.resources,

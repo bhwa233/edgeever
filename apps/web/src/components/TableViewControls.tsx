@@ -1,32 +1,25 @@
-import { TableSelect, TableOption } from "./TableSelect";
-import { SelectOptionBadge } from "./SelectOptionBadge";
-import { DatePicker } from "./ui/date-picker";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowDownUp, ChevronsUpDown, Rows2, Rows3, Rows4, Square, ArrowUp, Filter, MoreHorizontal, Plus, Table2, X } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, Filter, MoreHorizontal, Plus, Table2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  TABLE_ROW_HEIGHTS, createTableId, isValidTypedTableFilter, tableFilterNeedsValue, TABLE_VIEW_FILTER_LIMIT, TABLE_VIEW_OPERATORS,
+  createTableId, isValidTypedTableFilter, tableFilterNeedsValue, TABLE_VIEW_FILTER_LIMIT, TABLE_VIEW_OPERATORS,
   type NamedTableView, type TableField, type TableViewFilter, type TableViewOperator, type TableViewSort,
 } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type Mode = "filter" | "sort" | "new" | "copy" | "rename" | "delete";
 type FilterDraft = { id: number; rule: TableViewFilter };
 type Props = {
-  filterField?: TableField;
-  clearFilterField: () => void;
-  onRowHeight: (height: typeof TABLE_ROW_HEIGHTS[number]) => void;
-  fields: (TableField & { computed?: boolean })[];
+  fields: TableField[];
   views: NamedTableView[];
   active: NamedTableView;
   readOnly: boolean;
   onSelect: (id: string) => void;
   onCommit: (views: NamedTableView[], selected: string) => Promise<boolean>;
-  actions?: ReactNode;
 };
 
 const selectClass = "h-9 min-w-0 rounded-md border border-border bg-card px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -61,55 +54,45 @@ function FilterValue({ field, rule, onChange }: {
   };
   if (field.type === "checkbox" && rule.operator === "eq") {
     return (
-      <TableSelect className={selectClass} value={String(value === "true")} onValueChange={next => change(next)} aria-label={label}>
-        <TableOption value="false">{t("structuredTable.views.unchecked")}</TableOption>
-        <TableOption value="true">{t("structuredTable.views.checked")}</TableOption>
-      </TableSelect>
+      <select className={selectClass} value={String(value === "true")} onChange={(event) => change(event.target.value)} aria-label={label}>
+        <option value="false">{t("structuredTable.views.unchecked")}</option>
+        <option value="true">{t("structuredTable.views.checked")}</option>
+      </select>
     );
   }
   if (field.type === "select" && (rule.operator === "eq" || rule.operator === "neq")) {
     const options = field.options ?? [];
     return (
-      <TableSelect className={selectClass} value={value} onValueChange={next => change(next)} aria-label={label}>
-        <TableOption value="">{t("structuredTable.views.chooseOption")}</TableOption>
-        {value && !options.includes(value) && (
-          <TableOption value={value}><SelectOptionBadge value={value} field={field} /></TableOption>
-        )}
-        {options.map((option) => (
-          <TableOption key={option} value={option}><SelectOptionBadge value={option} field={field} /></TableOption>
-        ))}
-      </TableSelect>
+      <select className={selectClass} value={value} onChange={(event) => change(event.target.value)} aria-label={label}>
+        <option value="">{t("structuredTable.views.chooseOption")}</option>
+        {value && !options.includes(value) && <option value={value}>{value}</option>}
+        {options.map((option) => <option key={option}>{option}</option>)}
+      </select>
     );
   }
   const type = field.type === "number" && (!rule.legacy || (rule.operator === "eq" && Number.isFinite(Number(value)))) ? "number"
     : field.type === "date" && (!rule.legacy || (rule.operator === "eq" && /^\d{4}-\d{2}-\d{2}$/.test(value))) ? "date" : "text";
   return (
     <div className="flex min-w-0 flex-wrap gap-2">
-      {type === "date" ? <DatePicker className="w-full" label={label} value={value} onChange={change} /> :
-        <Input className="h-9 min-w-0 flex-1" aria-label={label} type={type} step={type === "number" ? "any" : undefined}
-          value={value} onChange={(event) => change(event.target.value)} />}
+      <Input className="h-9 min-w-0 flex-1" aria-label={label} type={type} step={type === "number" ? "any" : undefined}
+        value={value} onChange={(event) => change(event.target.value)} />
       {rule.operator === "between" && (
-        <DatePicker className="w-full" label={t("structuredTable.views.endDate")}
-          value={rule.endValue ?? ""} onChange={endValue => onChange({ ...rule, endValue })} />
+        <Input className="h-9 min-w-0 flex-1" aria-label={t("structuredTable.views.endDate")} type="date"
+          value={rule.endValue ?? ""} onChange={(event) => onChange({ ...rule, endValue: event.target.value })} />
       )}
     </div>
   );
 }
 
-function ViewDialog({ filterField, mode, fields, views, active, readOnly, onCommit, close, focusOpener }: Props & {
+function ViewDialog({ mode, fields, views, active, readOnly, onCommit, close, focusOpener }: Props & {
   mode: Mode; close: () => void; focusOpener: () => void;
 }) {
   const { t } = useTranslation();
   const label = (view: NamedTableView) => view.name || t("structuredTable.views.default");
   const [name, setName] = useState(() => mode === "copy" ? t("structuredTable.views.copyName", { name: label(active) }) : mode === "rename" ? label(active) : "");
   const [match, setMatch] = useState(active.match);
-  const [layoutField, setLayoutField] = useState("");
-  const [filters, setFilters] = useState<FilterDraft[]>(() => {
-    const rules = active.filters.map((rule, id) => ({ id, rule }));
-    if (filterField) rules.unshift({ id: rules.length, rule: newRule(filterField) });
-    return rules;
-  });
-  const nextId = useRef(filters.length);
+  const nextId = useRef(active.filters.length);
+  const [filters, setFilters] = useState<FilterDraft[]>(() => active.filters.map((rule, id) => ({ id, rule })));
   const [sorts, setSorts] = useState(active.sorts);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -131,8 +114,7 @@ function ViewDialog({ filterField, mode, fields, views, active, readOnly, onComm
     if (mode === "new" || mode === "copy") {
       selected = createTableId("view");
       next = [...views, mode === "copy" ? { ...active, id: selected, name }
-        : { id: selected, name, match: "all", filters: [], sorts: [],
-          ...(layoutField ? { layout: { fieldId: layoutField, type: byId.get(layoutField)?.type === "select" ? "board" : "calendar" } } : {}) }];
+        : { id: selected, name, match: "all", filters: [], sorts: [] }];
     } else if (mode === "delete") {
       next = views.filter((view) => view.id !== active.id);
       selected = next[Math.max(0, views.findIndex((view) => view.id === active.id) - 1)]!.id;
@@ -177,24 +159,15 @@ function ViewDialog({ filterField, mode, fields, views, active, readOnly, onComm
             <Input autoFocus value={name} onChange={(event) => setName(event.target.value)} />
           </label>
         )}
-        {mode === "new" && <label className="grid gap-2 text-sm">
-          {t("structuredTable.views.label")}
-          <TableSelect className={selectClass} value={layoutField} onValueChange={next => setLayoutField(next)}>
-            <TableOption value="">{t("structuredTable.views.grid")}</TableOption>
-            {fields.filter(field => !field.computed && (field.type === "select" || field.type === "date")).map(field => (
-              <TableOption key={field.id} value={field.id}>{t(field.type === "select" ? "structuredTable.views.board" : "structuredTable.views.calendar")} · {field.name}</TableOption>
-            ))}
-          </TableSelect>
-        </label>}
         {mode === "delete" && <DialogDescription id={descriptionId}>{t("structuredTable.views.deleteConfirm", { name: label(active) })}</DialogDescription>}
         {mode === "filter" && (
           <fieldset className="grid min-w-0 gap-2" disabled={readOnly}>
             {filters.length > 0 && (
-              <TableSelect className={`${selectClass} w-fit`} aria-label={t("structuredTable.views.match")}
-                value={match} onValueChange={next => setMatch(next === "any" ? "any" : "all")}>
-                <TableOption value="all">{t("structuredTable.views.all")}</TableOption>
-                <TableOption value="any">{t("structuredTable.views.any")}</TableOption>
-              </TableSelect>
+              <select className={`${selectClass} w-fit`} aria-label={t("structuredTable.views.match")}
+                value={match} onChange={(event) => setMatch(event.target.value === "any" ? "any" : "all")}>
+                <option value="all">{t("structuredTable.views.all")}</option>
+                <option value="any">{t("structuredTable.views.any")}</option>
+              </select>
             )}
             <div className="grid max-h-[45vh] min-w-0 gap-2 overflow-y-auto pr-1">
               {filters.map(({ id, rule }) => {
@@ -204,17 +177,17 @@ function ViewDialog({ filterField, mode, fields, views, active, readOnly, onComm
                 const operators = available.includes(rule.operator) ? available : [...available, rule.operator];
                 return (
                   <div key={id} className="grid min-w-0 grid-cols-[1fr_1fr_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)_auto]">
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.fieldName")} value={field.id}
-                      onValueChange={next => changeFilter(id, newRule(byId.get(next)!))}>
-                      {fields.map((option) => <TableOption key={option.id} value={option.id}>{option.name}</TableOption>)}
-                    </TableSelect>
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.views.operator")} value={rule.operator}
-                      onValueChange={next => changeFilter(id, newRule(field, next as TableViewOperator))}>
+                    <select className={selectClass} aria-label={t("structuredTable.fieldName")} value={field.id}
+                      onChange={(event) => changeFilter(id, newRule(byId.get(event.target.value)!))}>
+                      {fields.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                    </select>
+                    <select className={selectClass} aria-label={t("structuredTable.views.operator")} value={rule.operator}
+                      onChange={(event) => changeFilter(id, newRule(field, event.target.value as TableViewOperator))}>
                       {operators.map((operator) => {
                         const label = field.type === "date" && operator === "lt" ? "before" : field.type === "date" && operator === "gt" ? "after" : operator;
-                        return <TableOption key={operator} value={operator}>{t(`structuredTable.operators.${label}`)}</TableOption>;
+                        return <option key={operator} value={operator}>{t(`structuredTable.operators.${label}`)}</option>;
                       })}
-                    </TableSelect>
+                    </select>
                     <div className="col-span-3 col-start-1 row-start-2 empty:hidden sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:empty:block">
                       <FilterValue field={field} rule={rule} onChange={(next) => changeFilter(id, next)} />
                     </div>
@@ -238,16 +211,16 @@ function ViewDialog({ filterField, mode, fields, views, active, readOnly, onComm
                 const optionOrder = byId.get(rule.fieldId)?.type === "select" && !rule.legacy;
                 return (
                   <div key={rule.fieldId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.fieldName")} value={rule.fieldId}
-                      onValueChange={next => setSort(index, { fieldId: next, direction: rule.direction })}>
+                    <select className={selectClass} aria-label={t("structuredTable.fieldName")} value={rule.fieldId}
+                      onChange={(event) => setSort(index, { fieldId: event.target.value, direction: rule.direction })}>
                       {fields.filter((field) => field.id === rule.fieldId || !sorts.some((sort) => sort.fieldId === field.id))
-                        .map((field) => <TableOption key={field.id} value={field.id}>{field.name}</TableOption>)}
-                    </TableSelect>
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.views.direction")} value={rule.direction}
-                      onValueChange={next => setSort(index, { ...rule, direction: next === "desc" ? "desc" : "asc" })}>
-                      <TableOption value="asc">{t(optionOrder ? "structuredTable.views.optionOrder" : "structuredTable.ascending")}</TableOption>
-                      <TableOption value="desc">{t(optionOrder ? "structuredTable.views.reverseOptionOrder" : "structuredTable.descending")}</TableOption>
-                    </TableSelect>
+                        .map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
+                    </select>
+                    <select className={selectClass} aria-label={t("structuredTable.views.direction")} value={rule.direction}
+                      onChange={(event) => setSort(index, { ...rule, direction: event.target.value === "desc" ? "desc" : "asc" })}>
+                      <option value="asc">{t(optionOrder ? "structuredTable.views.optionOrder" : "structuredTable.ascending")}</option>
+                      <option value="desc">{t(optionOrder ? "structuredTable.views.reverseOptionOrder" : "structuredTable.descending")}</option>
+                    </select>
                     <div className="flex">
                       <IconAction label={t("structuredTable.views.moveUp")} disabled={index === 0} onClick={() => moveSort(index, -1)}><ArrowUp className="size-4" /></IconAction>
                       <IconAction label={t("structuredTable.views.moveDown")} disabled={index === sorts.length - 1} onClick={() => moveSort(index, 1)}><ArrowDown className="size-4" /></IconAction>
@@ -275,14 +248,10 @@ function ViewDialog({ filterField, mode, fields, views, active, readOnly, onComm
   );
 }
 
-const heightIcons = { low: Rows4, medium: Rows3, high: Rows2, extraHigh: Square, auto: ChevronsUpDown };
-
 export function TableViewControls(props: Props) {
   const { t } = useTranslation();
-  const { views, active, readOnly, onSelect, actions } = props;
-  const [dialogMode, setMode] = useState<Mode | null>(null);
-  const mode = props.filterField ? "filter" : dialogMode;
-  const close = () => { setMode(null); props.clearFilterField(); };
+  const { views, active, readOnly, onSelect } = props;
+  const [mode, setMode] = useState<Mode | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const open = (next: Mode, button: HTMLButtonElement | null) => {
@@ -290,16 +259,16 @@ export function TableViewControls(props: Props) {
     setMode(next);
   };
   return (
-    <Dialog open={mode !== null} onOpenChange={(open) => { if (!open) close(); }}>
+    <Dialog open={mode !== null} onOpenChange={(open) => { if (!open) setMode(null); }}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t("structuredTable.views.label")}>
             {views.map((view) => (
-              <Button variant="ghost" size="sm" type="button" key={view.id} aria-pressed={view.id === active.id} onClick={() => onSelect(view.id)}
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-b-none border-b-2 border-transparent px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground">
+              <button type="button" key={view.id} aria-pressed={view.id === active.id} onClick={() => onSelect(view.id)}
+                className="flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground">
                 <Table2 aria-hidden="true" className="size-3.5" />
                 <span className="max-w-44 truncate">{view.name || t("structuredTable.views.default")}</span>
-              </Button>
+              </button>
             ))}
           </div>
           {!readOnly && (
@@ -323,7 +292,7 @@ export function TableViewControls(props: Props) {
             </>
           )}
         </div>
-        <div className="flex max-w-full flex-wrap items-center gap-1 py-1">
+        <div className="flex shrink-0 items-center gap-1 py-1">
           {(["filter", "sort"] as const).map((item) => {
             const count = item === "filter" ? active.filters.length : active.sorts.length;
             const Icon = item === "filter" ? Filter : ArrowDownUp;
@@ -335,36 +304,9 @@ export function TableViewControls(props: Props) {
               </Button>
             );
           })}
-          {!readOnly && !active.layout && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" size="sm" variant="ghost">
-                  <ChevronsUpDown className="size-3.5" /> {t("structuredTable.rowHeight.label")}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuLabel>{t("structuredTable.rowHeight.title")}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={active.rowHeight ?? "low"}>
-                  {TABLE_ROW_HEIGHTS.map(height => {
-                    const Icon = heightIcons[height];
-                    return (
-                      <DropdownMenuRadioItem key={height} value={height}
-                        className="gap-2 data-[state=checked]:text-blue-600 dark:data-[state=checked]:text-blue-400"
-                        onSelect={() => {
-                          if (height !== (active.rowHeight ?? "low")) props.onRowHeight(height);
-                        }}>
-                        <Icon className="size-4" />{t(`structuredTable.rowHeight.${height}`)}
-                      </DropdownMenuRadioItem>
-                    );
-                  })}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {actions}
         </div>
       </div>
-      {mode && <ViewDialog key={`${active.id}:${mode}`} {...props} mode={mode} close={close} focusOpener={() => opener.current?.focus()} />}
+      {mode && <ViewDialog key={`${active.id}:${mode}`} {...props} mode={mode} close={() => setMode(null)} focusOpener={() => opener.current?.focus()} />}
     </Dialog>
   );
 }

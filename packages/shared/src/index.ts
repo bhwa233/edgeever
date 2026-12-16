@@ -50,7 +50,6 @@ export * from "./diagram-canvas";
 export * from "./infographic";
 export * from "./infographic-syntax";
 export * from "./table";
-export * from "./table-formula-text";
 export {
   extractClipboardTable,
   parseHtmlTable,

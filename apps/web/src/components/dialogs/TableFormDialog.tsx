@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, LoaderCircle } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AuthSession, TableField, TableFormFieldSetting, TableFormSettings, TableFormUpdateInput } from "@edgeever/shared";
@@ -398,20 +397,22 @@ export const TableFormDialog = ({
                 return (
                   <div key={field.id} className="flex items-center justify-between gap-3 text-xs font-normal leading-5">
                     <label className="flex items-center gap-2">
-                      <Checkbox
+                      <input
+                        type="checkbox"
                         checked={Boolean(setting)}
                         aria-label={field.name}
-                        onCheckedChange={checked => toggleField(field.id, checked === true)}
+                        onChange={(event) => toggleField(field.id, event.target.checked)}
                       />
                       <span>{field.name}</span>
-                      <span className="text-xs text-slate-400">{field.type === "datetime" ? t("calculations.datetime") : t(`structuredTable.types.${field.type}`)}</span>
+                      <span className="text-xs text-slate-400">{t(`structuredTable.types.${field.type}`)}</span>
                     </label>
                     <label className="flex items-center gap-2 text-xs text-slate-500">
-                      <Checkbox
+                      <input
+                        type="checkbox"
                         checked={Boolean(setting?.required)}
                         disabled={!setting}
                         aria-label={`${field.name} ${t("structuredTable.form.required")}`}
-                        onCheckedChange={checked => toggleRequired(field.id, checked === true)}
+                        onChange={(event) => toggleRequired(field.id, event.target.checked)}
                       />
                       {t("structuredTable.form.required")}
                     </label>

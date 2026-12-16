@@ -3206,7 +3206,6 @@ export const fr = {
     placeholder: "espace pour l'IA · commandes / · notes @",
     placeholderCommands: "commandes / · notes @",
     noteBodyAria: "Corps de la note",
-    collapseDetails: "Replier le bloc",
     markdownSourceAria: "Source Markdown",
     richTableSourceProtection: "Cette cellule de tableau contient du contenu enrichi que Markdown ne peut pas représenter fidèlement. La dernière modification n'a pas été appliquée. Modifiez cette structure en vue texte enrichi ; le code source en dehors de la cellule reste modifiable.",
     loading: "Chargement",

@@ -291,7 +291,10 @@ export function evaluateFormula(expression: Formula, row: TableRecord, computed:
       const events = tableFieldHistory(history ?? { events: [], deleted: [] }, row.id, node.fieldId);
       const render = (value: TableRecord["cells"][string]) => Array.isArray(value) ? value.map(file => file.filename).join(", ") : String(value ?? "");
       if (node.history === "CHANGE_COUNT") return events.length;
-      if (node.history === "HISTORY_LOG") return events.map(item => item.occurredAt + "  " + render(item.oldValue) + " → " + render(item.newValue)).join("\n");
+      if (node.history === "HISTORY_LOG") return events.map(item => {
+        const minute = item.occurredAt.slice(0, 16).replace("T", " ");
+        return `${minute}  ${render(item.oldValue)} → ${render(item.newValue)}`;
+      }).join("\n");
       if (node.history === "STATUS_PATH") return events.length ? [events[0]!.oldValue, ...events.map(item => item.newValue)].filter(value => value !== null && value !== "").map(render).join(" → ") : "";
       const entered = events.filter(item => render(item.newValue) === node.match);
       if (node.history === "ENTER_COUNT") return entered.length;

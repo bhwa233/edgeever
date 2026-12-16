@@ -100,7 +100,7 @@ test("history formulas use completed adjacent intervals and preserve offline eve
     records: [{ id: "task", cells: { status: "new" } }],
   }, "status", true);
   for (const [state, hour] of [["working", "09:00"], ["testing", "10:00"], ["working", "10:30"], ["done", "11:00"]])
-    table = updateTableCell(table, "task", "status", state, { occurredAt: "2026-12-15T" + hour + ":00+08:00" });
+    table = updateTableCell(table, "task", "status", state, { occurredAt: "2026-12-15T" + hour + ":44.936+08:00" });
   const expressions = { path: 'STATUS_PATH("status")', duration: 'MINUTES_IN("status", "working")', total: 'CHANGE_COUNT("status")',
     entered: 'ENTER_COUNT("status", "working")', finished: 'LAST_ENTERED("status", "done")', log: 'HISTORY_LOG("status")' };
   table.computed = Object.fromEntries(Object.entries(expressions).map(([name, text]) => [name, parseTableFormula(text)]));
@@ -110,8 +110,13 @@ test("history formulas use completed adjacent intervals and preserve offline eve
   }
   const restored = parseTableDocument(serializeTableDocument(table));
   const display = tableDisplayRecord(restored, restored.records[0]).cells;
-  expect(display).toMatchObject({ path: "new → working → testing → working → done", duration: 90, total: 4, entered: 2, finished: "2026-12-15T11:00:00+08:00" });
-  expect(display.log).toContain("testing → working");
+  expect(display).toMatchObject({ path: "new → working → testing → working → done", duration: 90, total: 4, entered: 2, finished: "2026-12-15T11:00:44.936+08:00" });
+  expect(display.log).toBe([
+    "2026-12-15 09:00  new → working",
+    "2026-12-15 10:00  working → testing",
+    "2026-12-15 10:30  testing → working",
+    "2026-12-15 11:00  working → done",
+  ].join("\n"));
 });
 
 test("cascade is opt-in and a cycle rolls back both changes and history", () => {

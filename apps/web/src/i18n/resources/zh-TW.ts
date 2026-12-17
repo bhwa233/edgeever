@@ -35,6 +35,7 @@ export const zhTW = {
     columnProperties: "屬性",
     moveColumnUp: "上移「{{name}}」",
     moveColumnDown: "下移「{{name}}」",
+    search: { label: "搜尋表格內容", close: "關閉表格搜尋", empty: "找不到符合的記錄", count: "共 {{total}} 筆，符合 {{count}} 筆" },
     rowHeight: { label: "列高", title: "設定列高", low: "低", medium: "中等", high: "高", extraHigh: "超高", auto: "自適應" },
     columnMenu: {
       copy: "複製欄",

@@ -121,6 +121,7 @@ export const zhCN = {
     columnProperties: "属性",
     moveColumnUp: "上移「{{name}}」",
     moveColumnDown: "下移「{{name}}」",
+    search: { label: "搜索表格内容", close: "关闭表格搜索", empty: "未找到匹配的记录", count: "共 {{total}} 条，匹配 {{count}} 条" },
     rowHeight: { label: "行高", title: "设置行高", low: "低", medium: "中等", high: "高", extraHigh: "超高", auto: "自适应" },
     columnMenu: {
       copy: "复制列",

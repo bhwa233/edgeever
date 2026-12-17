@@ -121,6 +121,7 @@ export const enUS = {
     columnProperties: "Properties",
     moveColumnUp: "Move {{name}} up",
     moveColumnDown: "Move {{name}} down",
+    search: { label: "Search table", close: "Close table search", empty: "No matching records", count: "{{count}} of {{total}} records match" },
     rowHeight: { label: "Row height", title: "Set row height", low: "Low", medium: "Medium", high: "High", extraHigh: "Extra high", auto: "Auto" },
     columnMenu: {
       copy: "Duplicate column",

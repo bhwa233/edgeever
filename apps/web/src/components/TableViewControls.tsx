@@ -292,7 +292,7 @@ export function TableViewControls(props: Props) {
   return (
     <Dialog open={mode !== null} onOpenChange={(open) => { if (!open) close(); }}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-1">
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t("structuredTable.views.label")}>
             {views.map((view) => (
               <Button variant="ghost" size="sm" type="button" key={view.id} aria-pressed={view.id === active.id} onClick={() => onSelect(view.id)}

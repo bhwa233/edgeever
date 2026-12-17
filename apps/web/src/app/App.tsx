@@ -1,3 +1,4 @@
+import { workspacePane, textEditorPane, notebookPane } from "@/lib/workspace-panes";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { type QueryClient, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
@@ -28,8 +29,6 @@ const EvernoteImportGuidePane = lazy(() =>
 );
 const TotpRebindScreen = lazy(() => import("@/components/TotpRebindScreen").then((module) => ({ default: module.TotpRebindScreen })));
 const LoginScreen = lazy(() => import("@/components/LoginScreen").then((module) => ({ default: module.LoginScreen })));
-const loadWorkspace = () => import("@/components/WorkspaceApp").then((module) => ({ default: module.WorkspaceApp }));
-const WorkspaceApp = lazy(loadWorkspace);
 const WORKSPACE_HINT = "edgeever.workspace-visited";
 const sessionOptions = { queryKey: ["auth", "session"], queryFn: getWorkspaceSession, retry: false };
 
@@ -43,7 +42,9 @@ export function warmWebWorkspace(client: QueryClient) {
   }
   // The hint carries no identity. Only open the database connection here.
   // Reading records and mounting the workspace still require a valid session.
-  void loadWorkspace().catch(() => undefined);
+  void workspacePane.preload().catch(() => undefined);
+  void notebookPane.preload().catch(() => undefined);
+  if (location.pathname === "/" || location.pathname.startsWith("/notes/")) void textEditorPane.preload().catch(() => undefined);
   void import("@/lib/local-db").then(({ localDb }) => localDb.open()).catch(() => undefined);
 }
 
@@ -256,6 +257,7 @@ const AuthenticatedWorkspace = ({ siteManagement = false }: { siteManagement?: b
       : <AuthLoadingScreen />;
   }
 
+  const WorkspaceApp = workspacePane.component();
   const session = sessionQuery.data;
   const problem = loginMutation.error && !getMfaChallenge(loginMutation.error)
     ? classifyLoginError(loginMutation.error, "login")

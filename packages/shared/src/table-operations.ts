@@ -73,8 +73,8 @@ export const validateTableCells = async (
       normalized[fieldId] = cell;
       continue;
     }
-    if (field.type === "lookup") {
-      throw new StructuredNoteError("invalid_params", `${fieldId} is a read-only lookup field`, 400);
+    if (field.type === "lookup" || field.type === "formula") {
+      throw new StructuredNoteError("invalid_params", `${fieldId} is a read-only ${field.type} field`, 400);
     }
     if (field.type === "checkbox") {
       if (typeof cell !== "boolean") throw new StructuredNoteError("invalid_params", `${fieldId} requires a boolean`, 400);

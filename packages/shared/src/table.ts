@@ -1,4 +1,6 @@
 import { Base64 } from "js-base64";
+import { evaluateFormulaExpression } from "./table-expression";
+export * from "./table-expression";
 import { applyTableRules, calculationFields, checkFormulaDependencies, evaluateFormula, type Formula, type TableRule } from "./table-formula";
 export * from "./table-formula";
 import {
@@ -12,6 +14,7 @@ export * from "./table-view";
 export const TABLE_SCHEMA_VERSION = 1 as const;
 export const TABLE_FIELD_LIMIT = 60;
 export const TABLE_RECORD_LIMIT = 10_000;
+export const SHARED_TABLE_RECORD_LIMIT = 100_000;
 export const TABLE_FIELD_TYPES = [
   "text",
   "number",
@@ -24,6 +27,7 @@ export const TABLE_FIELD_TYPES = [
   "attachment",
   "relation",
   "lookup",
+  "formula",
 ] as const;
 export const TABLE_FILTER_OPERATORS = ["contains", "eq", "empty", "notEmpty"] as const;
 export const TABLE_ATTACHMENT_LIMIT = 10;
@@ -50,6 +54,10 @@ export type TableLookupConfig = {
   targetFieldId: string;
 };
 
+export type TableFormulaConfig = {
+  expression: string;
+};
+
 export type TableField = {
   id: string;
   name: string;
@@ -57,6 +65,7 @@ export type TableField = {
   options?: string[];
   relation?: TableRelationConfig;
   lookup?: TableLookupConfig;
+  formula?: TableFormulaConfig;
 };
 
 export type TableRecord = {
@@ -221,7 +230,7 @@ export const coerceTableCell = (field: TableField, value: unknown): TableCellVal
   if (field.type === "relation") {
     return cleanStringList(value, TABLE_RELATION_LIMIT, 80);
   }
-  if (field.type === "lookup") {
+  if (field.type === "lookup" || field.type === "formula") {
     return null;
   }
   if (field.type === "checkbox") {
@@ -318,6 +327,11 @@ const cleanLookupConfig = (value: unknown): TableLookupConfig | undefined => {
   return { relationFieldId, targetFieldId };
 };
 
+const cleanFormulaConfig = (value: unknown): TableFormulaConfig | undefined => {
+  if (!isRecord(value) || typeof value.expression !== "string") return undefined;
+  return { expression: value.expression.slice(0, CELL_TEXT_LIMIT) };
+};
+
 const parseField = (value: unknown): TableField | null => {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id || value.id.length > 80) return null;
   if (!TABLE_FIELD_TYPES.includes(value.type as TableFieldType)) return null;
@@ -331,6 +345,10 @@ const parseField = (value: unknown): TableField | null => {
   if (type === "lookup") {
     const lookup = cleanLookupConfig(value.lookup);
     if (lookup) field.lookup = lookup;
+  }
+  if (type === "formula") {
+    const formula = cleanFormulaConfig(value.formula);
+    if (formula) field.formula = formula;
   }
   return field;
 };
@@ -462,6 +480,7 @@ export const tableFormFields = ({ fields, computed }: Pick<TableData, "fields" |
   fields.filter((field) =>
     field.type !== "relation" &&
     field.type !== "lookup" &&
+    field.type !== "formula" &&
     (!computed || !Object.hasOwn(computed, field.id)),
   );
 
@@ -574,11 +593,32 @@ export const tableMarkdownHeader = (document: TableDocument) => {
 
 export function tableDisplayRecord(document: TableDocument, record: TableRecord): TableRecord {
   const { computed } = document;
-  if (!computed || !Object.keys(computed).length) return record;
+  const hasComputed = Boolean(computed && Object.keys(computed).length);
+  const formulaFields = document.fields.filter((field) => field.type === "formula");
+  if (!hasComputed && !formulaFields.length) return record;
   const cells = { ...record.cells };
-  for (const field of Object.keys(computed)) {
-    try { cells[field] = evaluateFormula({ field }, record, computed); }
-    catch (error) { cells[field] = String(error); }
+  if (hasComputed && computed) {
+    for (const field of Object.keys(computed)) {
+      try { cells[field] = evaluateFormula({ field }, record, computed); }
+      catch (error) { cells[field] = String(error); }
+    }
+  }
+  if (formulaFields.length) {
+    const working: TableRecord = { ...record, cells };
+    for (const field of formulaFields) {
+      const expr = field.formula?.expression?.trim() ?? "";
+      if (!expr) {
+        cells[field.id] = null;
+        continue;
+      }
+      try {
+        cells[field.id] = evaluateFormulaExpression(expr, document, working, {
+          visiting: new Set([field.id]),
+        });
+      } catch (error) {
+        cells[field.id] = error instanceof Error ? error.message : String(error);
+      }
+    }
   }
   return { ...record, cells };
 }
@@ -745,6 +785,7 @@ export const addTableField = (document: TableDocument, field: TableField): Table
     ...(field.type === "select" || field.type === "multi_select" ? { options: cleanOptions(field.options ?? []) } : {}),
     ...(field.type === "relation" && field.relation ? { relation: cleanRelationConfig(field.relation) } : {}),
     ...(field.type === "lookup" && field.lookup ? { lookup: cleanLookupConfig(field.lookup) } : {}),
+    ...(field.type === "formula" ? { formula: cleanFormulaConfig(field.formula) ?? { expression: "" } } : {}),
   };
   return {
     ...(field.type === "datetime" ? { ...document, schemaVersion: TABLE_LAYOUT_SCHEMA_VERSION, views: getTableViews(document) } : document),
@@ -756,7 +797,7 @@ export const addTableField = (document: TableDocument, field: TableField): Table
 export const updateTableField = (
   document: TableDocument,
   fieldId: string,
-  patch: Partial<Pick<TableField, "name" | "type" | "options" | "relation" | "lookup">>,
+  patch: Partial<Pick<TableField, "name" | "type" | "options" | "relation" | "lookup" | "formula">>,
 ): TableDocument => {
   const current = document.fields.find((field) => field.id === fieldId);
   if (!current) return document;
@@ -782,6 +823,9 @@ export const updateTableField = (
   if (next.type === "lookup") {
     const lookup = cleanLookupConfig(patch.lookup ?? current.lookup);
     if (lookup) next.lookup = lookup;
+  }
+  if (next.type === "formula") {
+    next.formula = cleanFormulaConfig(patch.formula ?? current.formula) ?? { expression: "" };
   }
   const updated = document.schemaVersion !== TABLE_SCHEMA_VERSION && next.type !== current.type
     ? { ...document, views: document.views.map((view) => ({

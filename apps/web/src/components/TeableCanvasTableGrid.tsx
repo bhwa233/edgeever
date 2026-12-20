@@ -6,6 +6,7 @@ import {
   addTableRecord,
   calculationFields,
   createTableId,
+  evaluateFormulaExpression,
   getTableViews,
   getTargetRecordLabel,
   isTableAttachment,
@@ -18,6 +19,7 @@ import {
   tableAttachmentUrl,
   updateTableCell,
   updateTableField,
+  validateFormulaExpression,
   type TableAttachment,
   type TableCellValue,
   type TableDocument,
@@ -100,6 +102,7 @@ const FIELD_SVG_PATHS: Record<TableFieldType, string> = {
   attachment: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   relation: '<path d="M7 17L17 7M9 7h8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   lookup: '<circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  formula: '<path d="M9 20c1.5 0 2.5-1 3-3l2-10c.4-2 1.3-3 3-3M8 11h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 const FIELD_SPRITE_ICONS: ISpriteMap = Object.fromEntries(
@@ -126,13 +129,22 @@ const useDocumentDarkMode = (): boolean => {
   return dark;
 };
 
+const formatDateTimeDisplay = (value: string, withTime: boolean): string => {
+  if (!value) return "";
+  if (!withTime) return value;
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(parsed.getFullYear()).padStart(4, "0")}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+};
+
 type DateCellEditorProps = IEditorProps & {
   mode: "date" | "datetime";
+  label: string;
 };
 
 const DateCellEditor = forwardRef<IEditorRef, DateCellEditorProps>(
-  ({ cell, isEditing, style, mode, onChange, setEditing }, ref) => {
-    const inputRef = useRef<HTMLInputElement>(null);
+  ({ cell, isEditing, style, mode, label, onChange, setEditing }, ref) => {
     const initial = typeof cell.data === "string" ? cell.data : "";
     const [value, setValue] = useState(initial);
 
@@ -141,9 +153,7 @@ const DateCellEditor = forwardRef<IEditorRef, DateCellEditorProps>(
     }, [cell.data]);
 
     useImperativeHandle(ref, () => ({
-      focus: () => {
-        inputRef.current?.focus();
-      },
+      focus: () => {},
       setValue: (next) => {
         setValue(typeof next === "string" ? next : "");
       },
@@ -154,33 +164,24 @@ const DateCellEditor = forwardRef<IEditorRef, DateCellEditorProps>(
 
     if (!isEditing) return null;
 
-    const inputValue = mode === "datetime" ? value.replace(" ", "T").slice(0, 16) : value.slice(0, 10);
-
     return (
       <div
-        className="flex items-center rounded-sm border border-primary bg-card px-1.5 shadow-md"
+        className="flex items-center rounded-sm bg-card shadow-md"
         style={style}
       >
-        <input
-          ref={inputRef}
-          type={mode === "datetime" ? "datetime-local" : "date"}
-          value={inputValue}
-          className="h-7 w-full bg-transparent text-xs text-foreground outline-none"
-          onChange={(event) => {
-            const raw = event.target.value;
-            const formatted = mode === "datetime" ? raw.replace("T", " ") : raw;
-            setValue(formatted);
-            onChange?.(formatted || null);
+        <DatePicker
+          label={label}
+          withTime={mode === "datetime"}
+          value={value}
+          defaultOpen
+          className="h-full w-full rounded-sm border-primary text-xs"
+          onChange={(next) => {
+            setValue(next);
+            onChange?.(next || null);
+            setEditing?.(false);
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              onChange?.(value || null);
-              setEditing?.(false);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              setEditing?.(false);
-            }
+          onOpenChange={(open) => {
+            if (!open) setEditing?.(false);
           }}
         />
       </div>
@@ -198,6 +199,10 @@ export type TeableCanvasTableGridProps = {
   storageKey: string;
   document: TableDocument;
   records: TableRecord[];
+  totalRowCount?: number;
+  maxRecordLimit?: number;
+  getRecordAt?: (rowIndex: number) => TableRecord | undefined;
+  onVisibleRegionChanged?: (rect: IRectangle) => void;
   sorts: TableViewSort[];
   readOnly: boolean;
   filtered: boolean;
@@ -226,6 +231,10 @@ export function TeableCanvasTableGrid({
   storageKey,
   document,
   records,
+  totalRowCount,
+  maxRecordLimit = TABLE_RECORD_LIMIT,
+  getRecordAt,
+  onVisibleRegionChanged,
   sorts,
   readOnly,
   filtered,
@@ -250,10 +259,17 @@ export function TeableCanvasTableGrid({
   const [statisticMenu, setStatisticMenu] = useState<StatisticMenuState | null>(null);
   const [menuFieldName, setMenuFieldName] = useState("");
   const [menuFieldOptions, setMenuFieldOptions] = useState("");
+  const [menuFormulaExpression, setMenuFormulaExpression] = useState("");
   const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
   const [attachmentModal, setAttachmentModal] = useState<{ recordId: string; fieldId: string } | null>(null);
   const [relationModal, setRelationModal] = useState<{ recordId: string; fieldId: string } | null>(null);
   const [relationSearch, setRelationSearch] = useState("");
+
+  const effectiveRowCount = totalRowCount ?? records.length;
+  const resolveRecord = useCallback(
+    (rowIndex: number): TableRecord | undefined => (getRecordAt ? getRecordAt(rowIndex) : records[rowIndex]),
+    [getRecordAt, records],
+  );
 
   useEffect(() => {
     setLayout(readTableColumnLayout(storageKey));
@@ -294,7 +310,7 @@ export function TeableCanvasTableGrid({
           icon: `field-${field.type}`,
           width: layout.widths[field.id] ?? defaultWidthForField(field),
           hasMenu: !readOnly,
-          readonly: readOnly || computedFieldIds.has(field.id) || field.type === "lookup",
+          readonly: readOnly || computedFieldIds.has(field.id) || field.type === "lookup" || field.type === "formula",
           isPrimary: index === 0,
         };
       }),
@@ -340,12 +356,15 @@ export function TeableCanvasTableGrid({
     (cell: ICellItem): ICell => {
       const [colIndex, rowIndex] = cell;
       const field = visibleFields[colIndex];
-      const record = records[rowIndex];
-      if (!field || !record) {
+      if (!field || rowIndex < 0 || rowIndex >= effectiveRowCount) {
         return { type: CellType.Text, data: "", displayData: "", readonly: true };
       }
+      const record = resolveRecord(rowIndex);
+      if (!record) {
+        return { type: CellType.Loading };
+      }
       const value = record.cells[field.id] ?? null;
-      const cellReadOnly = readOnly || computedFieldIds.has(field.id);
+      const cellReadOnly = readOnly || computedFieldIds.has(field.id) || field.type === "formula";
 
       switch (field.type) {
         case "checkbox":
@@ -456,13 +475,19 @@ export function TeableCanvasTableGrid({
         case "date":
         case "datetime": {
           const str = typeof value === "string" ? value : "";
+          const withTime = field.type === "datetime";
           return {
             type: CellType.Text,
             data: str,
-            displayData: str,
+            displayData: formatDateTimeDisplay(str, withTime),
             readonly: cellReadOnly,
             customEditor: (editorProps, editorRef) => (
-              <DateCellEditor {...editorProps} ref={editorRef} mode={field.type as "date" | "datetime"} />
+              <DateCellEditor
+                {...editorProps}
+                ref={editorRef}
+                mode={field.type as "date" | "datetime"}
+                label={field.name}
+              />
             ),
           };
         }
@@ -502,6 +527,30 @@ export function TeableCanvasTableGrid({
             readonly: true,
           };
         }
+        case "formula": {
+          if (typeof value === "number" && Number.isFinite(value)) {
+            return {
+              type: CellType.Number,
+              data: value,
+              displayData: String(value),
+              readonly: true,
+            };
+          }
+          if (typeof value === "boolean") {
+            return {
+              type: CellType.Boolean,
+              data: value,
+              readonly: true,
+            };
+          }
+          const str = value === null || value === undefined ? "" : String(value);
+          return {
+            type: CellType.Text,
+            data: str,
+            displayData: str,
+            readonly: true,
+          };
+        }
         case "text":
         default: {
           const str = value === null || value === undefined ? "" : String(value);
@@ -514,7 +563,7 @@ export function TeableCanvasTableGrid({
         }
       }
     },
-    [visibleFields, records, readOnly, computedFieldIds, isDark, resolveRelationLabels, getLookupValues],
+    [visibleFields, effectiveRowCount, resolveRecord, readOnly, computedFieldIds, isDark, resolveRelationLabels, getLookupValues],
   );
 
   const handleCellEdited = useCallback(
@@ -522,19 +571,19 @@ export function TeableCanvasTableGrid({
       if (readOnly) return;
       const [colIndex, rowIndex] = cell;
       const field = visibleFields[colIndex];
-      const record = records[rowIndex];
-      if (!field || !record || computedFieldIds.has(field.id) || field.type === "attachment" || field.type === "relation" || field.type === "lookup") return;
+      const record = resolveRecord(rowIndex);
+      if (!field || !record || computedFieldIds.has(field.id) || field.type === "attachment" || field.type === "relation" || field.type === "lookup" || field.type === "formula") return;
       const parsed = parseCellEditValue(field, newValue);
       onEditTable((table) => updateTableCell(table, record.id, field.id, parsed));
     },
-    [readOnly, visibleFields, records, computedFieldIds, onEditTable],
+    [readOnly, visibleFields, resolveRecord, computedFieldIds, onEditTable],
   );
 
   const handleCellDblClick = useCallback(
     (cell: ICellItem) => {
       const [colIndex, rowIndex] = cell;
       const field = visibleFields[colIndex];
-      const record = records[rowIndex];
+      const record = resolveRecord(rowIndex);
       if (!field || !record) return;
       if (field.type === "attachment") {
         setAttachmentModal({ recordId: record.id, fieldId: field.id });
@@ -544,7 +593,7 @@ export function TeableCanvasTableGrid({
         setRelationModal({ recordId: record.id, fieldId: field.id });
       }
     },
-    [visibleFields, records, readOnly, onEnsureTargetTable],
+    [visibleFields, resolveRecord, readOnly, onEnsureTargetTable],
   );
 
   const handleCopy = useCallback(
@@ -706,6 +755,7 @@ export function TeableCanvasTableGrid({
       setStatisticMenu(null);
       setMenuFieldName(field.name);
       setMenuFieldOptions(optionText(field));
+      setMenuFormulaExpression(field.formula?.expression ?? "");
       setColumnMenu({ fieldId: field.id, bounds });
     },
     [readOnly, visibleFields],
@@ -722,9 +772,9 @@ export function TeableCanvasTableGrid({
   );
 
   const handleRowAppend = useCallback(() => {
-    if (readOnly || document.records.length >= TABLE_RECORD_LIMIT) return;
+    if (readOnly || effectiveRowCount >= maxRecordLimit) return;
     onEditTable((table) => addTableRecord(table));
-  }, [readOnly, document.records.length, onEditTable]);
+  }, [readOnly, effectiveRowCount, maxRecordLimit, onEditTable]);
 
   const handleColumnAppend = useCallback(() => {
     if (readOnly || document.fields.length >= TABLE_FIELD_LIMIT) return;
@@ -739,10 +789,10 @@ export function TeableCanvasTableGrid({
 
   const handleRowExpand = useCallback(
     (rowIndex: number) => {
-      const record = records[rowIndex];
+      const record = resolveRecord(rowIndex);
       if (record) setExpandedRecordId(record.id);
     },
-    [records],
+    [resolveRecord],
   );
 
   const activeMenuField = columnMenu ? document.fields.find((field) => field.id === columnMenu.fieldId) ?? null : null;
@@ -848,7 +898,7 @@ export function TeableCanvasTableGrid({
           theme={theme}
           columns={gridColumns}
           columnStatistics={columnStatistics}
-          rowCount={records.length}
+          rowCount={effectiveRowCount}
           rowHeight={36}
           columnHeaderHeight={34}
           freezeColumnCount={freezeColumnCount}
@@ -859,6 +909,7 @@ export function TeableCanvasTableGrid({
           selectable={SelectableType.All}
           isMultiSelectionEnable
           getCellContent={getCellContent}
+          onVisibleRegionChanged={onVisibleRegionChanged}
           onCellEdited={readOnly ? undefined : handleCellEdited}
           onCellDblClick={handleCellDblClick}
           onCopy={handleCopy}
@@ -872,12 +923,12 @@ export function TeableCanvasTableGrid({
           onColumnHeaderClick={handleColumnHeaderClick}
           onColumnHeaderMenuClick={readOnly ? undefined : handleColumnHeaderMenuClick}
           onColumnStatisticClick={handleColumnStatisticClick}
-          onRowAppend={readOnly || document.records.length >= TABLE_RECORD_LIMIT ? undefined : handleRowAppend}
+          onRowAppend={readOnly || effectiveRowCount >= maxRecordLimit ? undefined : handleRowAppend}
           onColumnAppend={readOnly || document.fields.length >= TABLE_FIELD_LIMIT ? undefined : handleColumnAppend}
           onRowExpand={handleRowExpand}
         />
 
-        {records.length === 0 ? (
+        {effectiveRowCount === 0 ? (
           <div className="pointer-events-none absolute inset-x-0 top-14 flex justify-center px-4 py-6">
             <p className="rounded-md bg-card/90 px-3 py-1.5 text-sm text-muted-foreground shadow-sm ring-1 ring-border/60">
               {filtered ? t("structuredTable.noMatches") : t("structuredTable.empty")}
@@ -1063,6 +1114,80 @@ export function TeableCanvasTableGrid({
                   })() : null}
                 </div>
               ) : null}
+
+              {activeMenuField.type === "formula" ? (() => {
+                const validation = validateFormulaExpression(menuFormulaExpression, document.fields, activeMenuField.id);
+                let previewText = "";
+                if (validation.ok && menuFormulaExpression.trim() && records[0]) {
+                  try {
+                    const out = evaluateFormulaExpression(menuFormulaExpression, document, records[0], {
+                      visiting: new Set([activeMenuField.id]),
+                    });
+                    previewText = out === null || out === undefined ? "—" : String(out);
+                  } catch (err) {
+                    previewText = err instanceof Error ? err.message : String(err);
+                  }
+                }
+                const commitFormula = () => {
+                  if (!validation.ok) return;
+                  applyFieldMutation(
+                    updateTableField(document, activeMenuField.id, {
+                      formula: { expression: menuFormulaExpression.trim() },
+                    }),
+                  );
+                };
+                return (
+                  <div className="space-y-2">
+                    <label className="block space-y-1 text-xs text-muted-foreground">
+                      <span>{isChinese ? "公式表达式" : "Formula expression"}</span>
+                      <Textarea
+                        rows={2}
+                        className="font-mono text-xs"
+                        placeholder={isChinese ? "例: {单价} * {数量} 或 IF({分数}>=60, '及格', '补考')" : 'e.g. {Price} * {Qty} or IF({Score}>=60, "Pass", "Fail")'}
+                        aria-label={isChinese ? "公式表达式" : "Formula expression"}
+                        value={menuFormulaExpression}
+                        onChange={(event) => setMenuFormulaExpression(event.target.value)}
+                        onBlur={commitFormula}
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-1">
+                      {document.fields
+                        .filter((f) => f.id !== activeMenuField.id)
+                        .slice(0, 8)
+                        .map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] text-foreground hover:bg-muted"
+                            onClick={() => setMenuFormulaExpression((prev) => `${prev}{${f.name}}`)}
+                          >
+                            {`{${f.name}}`}
+                          </button>
+                        ))}
+                    </div>
+                    {!validation.ok ? (
+                      <p className="text-[11px] text-destructive">{validation.error}</p>
+                    ) : previewText ? (
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {isChinese ? "首行预览" : "Preview"}: <span className="font-medium text-foreground">{previewText}</span>
+                      </p>
+                    ) : null}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 w-full text-xs"
+                      disabled={!validation.ok}
+                      onClick={() => {
+                        commitFormula();
+                        setColumnMenu(null);
+                      }}
+                    >
+                      {isChinese ? "应用公式" : "Apply formula"}
+                    </Button>
+                  </div>
+                );
+              })() : null}
 
               <div className="space-y-1 border-t border-border pt-2">
                 {onSort ? (
@@ -1415,23 +1540,25 @@ export function TeableCanvasTableGrid({
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </div>
-                    ) : field.type === "date" ? (
+                    ) : field.type === "formula" ? (
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-sm">
+                        <span className="font-medium text-foreground">
+                          {value === null || value === undefined || value === "" ? "—" : String(value)}
+                        </span>
+                        {field.formula?.expression ? (
+                          <code className="max-w-[60%] truncate text-[11px] text-muted-foreground">
+                            ƒ {field.formula.expression}
+                          </code>
+                        ) : null}
+                      </div>
+                    ) : field.type === "date" || field.type === "datetime" ? (
                       <DatePicker
                         label={field.name}
+                        withTime={field.type === "datetime"}
                         value={typeof value === "string" ? value : ""}
                         disabled={fieldReadOnly}
                         onChange={(next) => {
                           onEditTable((table) => updateTableCell(table, expandedRecord.id, field.id, next || null));
-                        }}
-                      />
-                    ) : field.type === "datetime" ? (
-                      <Input
-                        type="datetime-local"
-                        disabled={fieldReadOnly}
-                        value={typeof value === "string" ? value.replace(" ", "T").slice(0, 16) : ""}
-                        onChange={(event) => {
-                          const next = event.target.value ? event.target.value.replace("T", " ") : null;
-                          onEditTable((table) => updateTableCell(table, expandedRecord.id, field.id, next));
                         }}
                       />
                     ) : field.type === "attachment" ? (

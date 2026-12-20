@@ -679,6 +679,7 @@ export const ja = {
       multi_select: "複数選択",
       relation: "リレーション",
       lookup: "ルックアップ",
+      formula: "数式",
       attachment: "添付ファイル",
     },
     operators: {

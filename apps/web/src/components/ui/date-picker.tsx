@@ -10,18 +10,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (day: Date) => `${String(day.getFullYear()).padStart(4, "0")}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 
-export function DatePicker({ value, onChange, label, withTime, disabled, className, required }: {
+export function DatePicker({ value, onChange, label, withTime, disabled, className, required, defaultOpen, onOpenChange }: {
   value: string; onChange: (value: string) => void; label: string; withTime?: boolean;
-  disabled?: boolean; className?: string; required?: boolean;
+  disabled?: boolean; className?: string; required?: boolean; defaultOpen?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(defaultOpen));
   const parsed = new Date(withTime ? value : `${value}T00:00:00`);
   const selected = Number.isFinite(parsed.getTime()) && (withTime || dayKey(parsed) === value) ? parsed : undefined;
-  const [draft, setDraft] = useState<Date>();
-  const [month, setMonth] = useState(() => new Date());
+  const [draft, setDraft] = useState<Date | undefined>(() => {
+    if (!defaultOpen) return undefined;
+    const initial = selected ?? new Date();
+    if (!selected) initial.setSeconds(0, 0);
+    return withTime ? initial : selected;
+  });
+  const [month, setMonth] = useState(() => selected ?? new Date());
+  const setOpenState = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
   const finish = (next: string) => {
-    setOpen(false);
+    setOpenState(false);
     if (next !== value) onChange(next);
   };
   const choose = (day: Date) => {
@@ -39,7 +48,7 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
       setMonth(initial);
       setDraft(withTime ? initial : selected);
     }
-    setOpen(next);
+    setOpenState(next);
   }}>
     <PopoverTrigger asChild>
       <Button type="button" variant="outline" disabled={disabled} aria-label={label} data-value={value}
@@ -48,7 +57,7 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
       </Button>
     </PopoverTrigger>
     {required && <input type="text" className="sr-only" tabIndex={-1} aria-label={label} required value={value} onChange={() => {}} />}
-    {open && <PopoverContent aria-label={label} className="w-72 max-w-[calc(100vw-1rem)]">
+    {open && <PopoverContent aria-label={label} className="pointer-events-auto w-72 max-w-[calc(100vw-1rem)]">
       <Calendar month={month} onMonthChange={setMonth} selected={draft} onSelect={choose} />
       {withTime && draft && <div className="flex items-center gap-2 border-t px-3 py-2">
         <Clock className="size-4 text-muted-foreground" />

@@ -690,6 +690,7 @@ export const ru = {
       multi_select: "Мультивыбор",
       relation: "Связь",
       lookup: "Подстановка",
+      formula: "Формула",
       attachment: "Вложение",
     },
     operators: {

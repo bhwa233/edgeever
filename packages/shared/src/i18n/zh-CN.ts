@@ -690,6 +690,7 @@ export const zhCN = {
       multi_select: "多选",
       relation: "关联表",
       lookup: "关联引用",
+      formula: "公式",
       attachment: "附件",
     },
     operators: {

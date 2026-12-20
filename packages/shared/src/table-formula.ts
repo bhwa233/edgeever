@@ -61,7 +61,7 @@ export function checkCalculationTypes(fields: TableField[], computed: Record<str
   let location = "";
   function fieldKind(id: string): Kind {
     const field = byId.get(id);
-    if (!field || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup") {
+    if (!field || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup" || field.type === "formula") {
       throw new Error(`${location}: ${field?.name ?? id}`);
     }
     if (field.type === "checkbox") return "boolean";
@@ -219,7 +219,7 @@ export function applyTableRules(fields: TableField[], rules: TableRule[], comput
         continue;
       }
       const field = fields.find(item => item.id === action.field);
-      if (!field || Object.hasOwn(computed, field.id) || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup") {
+      if (!field || Object.hasOwn(computed, field.id) || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup" || field.type === "formula") {
         throw new Error(`Invalid target: ${action.field}`);
       }
       const expected = field.type === "checkbox" ? "boolean" : field.type === "number" ? "number" : "string";

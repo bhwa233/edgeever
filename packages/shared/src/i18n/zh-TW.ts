@@ -690,6 +690,7 @@ export const zhTW = {
       multi_select: "多選",
       relation: "關聯表",
       lookup: "關聯引用",
+      formula: "公式",
       attachment: "附件",
     },
     operators: {

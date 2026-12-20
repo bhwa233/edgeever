@@ -671,6 +671,7 @@ export const enUS = {
       multi_select: "Multi-select",
       relation: "Relation",
       lookup: "Lookup",
+      formula: "Formula",
       attachment: "Attachment",
     },
     operators: {

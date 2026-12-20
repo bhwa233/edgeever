@@ -347,3 +347,114 @@ test("Phase 2: renders multi_select, cross-table relation & lookup, and interact
     await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [tasksMemo.id, projectsMemo.id] } });
   }
 });
+
+test("Phase 2 alignment: standalone formula field expressions + EdgeEver automation rules both work live on Canvas Grid", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+  });
+
+  const notebooksResp = await page.request.get("/api/v1/notebooks");
+  expect(notebooksResp.ok()).toBeTruthy();
+  const { notebooks } = await notebooksResp.json();
+  const notebookId = notebooks[0].id;
+
+  const title = `公式与自动化对齐 ${Date.now()}`;
+  const doc: TableDocument = {
+    schemaVersion: 3,
+    fields: [
+      { id: "f_item", name: "项目", type: "text" },
+      { id: "f_price", name: "单价", type: "number" },
+      { id: "f_qty", name: "数量", type: "number" },
+      { id: "f_total", name: "总价", type: "formula", formula: { expression: "{单价} * {数量}" } },
+      { id: "f_tier", name: "等级", type: "formula", formula: { expression: 'IF({总价} >= 500, "重点", "常规")' } },
+      { id: "f_status", name: "状态", type: "select", options: ["待办", "已完成"] },
+      { id: "f_done", name: "已归档", type: "checkbox" },
+    ],
+    views: [{ id: "default", name: "表格", match: "all", filters: [], sorts: [] }],
+    rules: [
+      {
+        trigger: { field: "f_status" },
+        condition: { op: "eq", left: { field: "f_status" }, right: "已完成" },
+        actions: [{ field: "f_done", value: true }],
+      },
+    ],
+    records: [
+      { id: "r1", cells: { f_item: "服务器采购", f_price: 200, f_qty: 2, f_total: null, f_tier: null, f_status: "待办", f_done: false } },
+    ],
+  };
+
+  const created = await page.request.post("/api/v1/memos", {
+    data: { notebookId, title, contentMarkdown: serializeTableDocument(doc) },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { memo } = await created.json();
+
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "全部笔记", exact: true }).click();
+    await page.getByPlaceholder("搜索笔记").fill(title);
+    await page.locator(`article[data-memo-id="${memo.id}"] button`).first().click();
+
+    const gridContainer = page.getByTestId("teable-canvas-grid-container");
+    await expect(gridContainer).toBeVisible();
+    const canvas = gridContainer.locator("canvas").first();
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+
+    // Open Row Detail Dialog on row 0 and verify initial formula values: 200 * 2 = 400 -> "常规"
+    await page.waitForTimeout(350);
+    await page.mouse.move(box!.x + 28, box!.y + 34 + 18);
+    await page.waitForTimeout(80);
+    await page.mouse.click(box!.x + 28, box!.y + 34 + 18);
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("400", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("常规", { exact: true })).toBeVisible();
+
+    // Change 数量 from 2 -> 3 => 总价 becomes 600, 等级 becomes "重点"!
+    const numberInputs = dialog.locator('input[type="number"]');
+    await numberInputs.nth(1).fill("3");
+    await expect(dialog.getByText("600", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("重点", { exact: true })).toBeVisible();
+
+    // Change 状态 from 待办 -> 已完成 => EdgeEver automation rule automatically sets 已归档 = true!
+    const selectTrigger = dialog.getByRole("combobox").first();
+    await selectTrigger.click();
+    await page.getByRole("option", { name: "已完成", exact: true }).click();
+    await expect(dialog.getByRole("checkbox")).toBeChecked();
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // Verify EdgeEver's original "公式与自动化" dialog opens cleanly and displays the automation rule!
+    await page.getByRole("button", { name: "公式与自动化", exact: true }).click();
+    const calcDialog = page.getByRole("dialog");
+    await expect(calcDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Flush sync to D1 and confirm qty=3, status=已完成, done=true (from automation rule!) persisted!
+    await page.waitForTimeout(1400);
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("edgeever:sync-queue-changed"));
+    });
+
+    await expect
+      .poll(async () => {
+        const resp = await page.request.get(`/api/v1/memos/${memo.id}`);
+        if (!resp.ok()) return null;
+        const payload = await resp.json();
+        const parsed = parseTableDocument(payload.memo.contentMarkdown);
+        const row = parsed?.records.find((r) => r.id === "r1");
+        return row ? { qty: row.cells.f_qty, status: row.cells.f_status, done: row.cells.f_done } : null;
+      })
+      .toEqual({ qty: 3, status: "已完成", done: true });
+
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [memo.id] } });
+  }
+});

@@ -3,7 +3,7 @@ import {
   coerceTableCell,
   parseTableDocumentJson,
   tableFallbackMarkdown,
-  TABLE_RECORD_LIMIT,
+  SHARED_TABLE_RECORD_LIMIT,
   type TableDocument,
   type TableRecord,
 } from "../../../packages/shared/src/table";
@@ -435,7 +435,7 @@ export class SharedTableStore {
         ),
       );
     }
-    if (count > Math.max(TABLE_RECORD_LIMIT, h.row_count))
+    if (count > Math.max(SHARED_TABLE_RECORD_LIMIT, h.row_count))
       throw new AppError(
         "table_record_limit",
         "Table record limit reached",

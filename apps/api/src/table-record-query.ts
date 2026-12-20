@@ -108,7 +108,7 @@ export function compileView(
         throw bad();
     } else if (!isValidTypedTableFilter(f, rule)) throw bad();
     const x = cell(f),
-      empty = `(${x} IS NULL OR ${x}=''${f.type === "attachment" ? ` OR json_array_length(${x})=0` : ""})`;
+      empty = `(${x} IS NULL OR ${x}=''${f.type === "attachment" || f.type === "multi_select" || f.type === "relation" ? ` OR json_array_length(${x})=0` : ""})`;
     const effectiveEmpty =
       rule.legacy && f.type === "checkbox" ? `(${x} IS NOT 1)` : empty;
     if (rule.operator === "empty") return effectiveEmpty;
@@ -453,7 +453,11 @@ export abstract class TableRecordQuery {
       q.keys.length === 2
         ? layout.fieldIndexSql?.(q.keys[1].fieldId, q.keys[1].direction)
         : undefined;
+    const useOffsetPaging = !cursor && (input.offset !== undefined || input.limit !== undefined);
+    const pageLimit = useOffsetPaging ? Math.max(1, Math.min(200, Math.floor(Number(input.limit ?? 50)))) : 50;
+    const pageOffset = useOffsetPaging ? Math.max(0, Math.floor(Number(input.offset ?? 0))) : 0;
     const grouped = !!(
+      !useOffsetPaging &&
       layout.groupedSelectPages &&
       q.keys[0]?.partitions &&
       (q.keys.length === 1 || secondaryIndex) &&
@@ -527,7 +531,7 @@ export abstract class TableRecordQuery {
       ),
       "r.position ASC",
     ];
-    const pageFrom = `FROM ${tableSql} r WHERE ${where.join(" AND ")} ORDER BY ${order.join(",")} LIMIT 51`;
+    const pageFrom = `FROM ${tableSql} r WHERE ${where.join(" AND ")} ORDER BY ${order.join(",")} LIMIT ${pageLimit + 1}${pageOffset > 0 ? " OFFSET " + pageOffset : ""}`;
     let sql: string;
     if (grouped) {
       sql = groupedSelectPage(
@@ -588,10 +592,10 @@ export abstract class TableRecordQuery {
       }
     }
     await this.validateSnapshot(workspace, id, revision, commit);
-    const rows = fetched.slice(0, 50),
+    const rows = fetched.slice(0, pageLimit),
       last = rows.at(-1);
     let next: string | null = null;
-    if (fetched.length > 50) {
+    if (fetched.length > pageLimit) {
       const cells = JSON.parse(layout.cellsJson(last));
       const keys = q.keys.map((key) => {
         const field = header.fields.find(

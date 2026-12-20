@@ -829,6 +829,7 @@ export const de = {
       "multi_select": "Mehrfachauswahl",
       "relation": "Verknüpfung",
       "lookup": "Nachschlagen",
+      "formula": "Formel",
       "attachment": "Anhang"
     },
     "operators": {

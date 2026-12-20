@@ -679,6 +679,7 @@ export const pl = {
       multi_select: "Wielokrotny wybór",
       relation: "Relacja",
       lookup: "Wyszukiwanie",
+      formula: "Formuła",
       attachment: "Załącznik",
     },
     operators: {

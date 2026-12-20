@@ -1466,6 +1466,33 @@ export const createEdgeEverClient = (options: EdgeEverClientOptions = {}) => {
         body: JSON.stringify({}),
       }),
 
+    queryTableRecords: (
+      memoId: string,
+      payload: {
+        view: { match: "all" | "any"; filters: unknown[]; sorts: unknown[] };
+        revision?: number;
+        cursor?: string;
+        offset?: number;
+        limit?: number;
+        week?: [string, string];
+        includeTotal?: boolean;
+      },
+    ) =>
+      request<{
+        revision: number;
+        schemaRevision: number;
+        generation?: string | null;
+        positions: number[];
+        sourceRowCount: number;
+        matchedRowCount?: number;
+        header: import("@edgeever/shared").TableDocument;
+        records: import("@edgeever/shared").TableRecord[];
+        next: string | null;
+      }>(`/api/v1/memos/${encodeURIComponent(memoId)}/table/query`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+
     tableRecordChanges: (memoId: string, payload: { since: number; through?: number; after?: import("@edgeever/shared").TableChangeCursor }) =>
       request<import("@edgeever/shared").TableChangesPage>(`/api/v1/memos/${encodeURIComponent(memoId)}/table/changes`, {
         method: "POST", body: JSON.stringify(payload),

@@ -1,5 +1,5 @@
 import { SharedTableMigration } from "./table-storage-migration";
-import { TABLE_LAYOUT_SCHEMA_VERSION, TABLE_RECORD_LIMIT, type TableDocument, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
+import { SHARED_TABLE_RECORD_LIMIT, TABLE_LAYOUT_SCHEMA_VERSION, type TableDocument, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
 import { AppError } from "./app-error";
 import { isoNow } from "./entity-utils";
 import { sha256 } from "./hash-utils";
@@ -30,6 +30,8 @@ const tableQuerySchema = z.object({
   }),
   revision: revision.optional(),
   cursor: z.string().optional(),
+  offset: z.number().int().nonnegative().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
   week: z.tuple([z.string(), z.string()]).optional(),
   includeTotal: z.boolean().optional(),
 });
@@ -41,8 +43,8 @@ const mutationSchema = z.object({
   expectedContentHash: z.string().min(1).max(256),
   editSessionId: z.string().min(1).max(128),
   mutationId: z.string().min(1).max(128),
-  puts: z.array(z.object({ id: idSchema, cells: z.record(z.string(), z.unknown()) })).max(TABLE_RECORD_LIMIT),
-  deletes: z.array(idSchema).max(TABLE_RECORD_LIMIT),
+  puts: z.array(z.object({ id: idSchema, cells: z.record(z.string(), z.unknown()) })).max(SHARED_TABLE_RECORD_LIMIT),
+  deletes: z.array(idSchema).max(SHARED_TABLE_RECORD_LIMIT),
 }).refine((input) => input.puts.length + input.deletes.length > 0);
 
 const available = z.number().int().nonnegative();

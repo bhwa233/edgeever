@@ -1,4 +1,5 @@
 import { TeableCanvasTableGrid } from "./TeableCanvasTableGrid";
+import { useTableViewportLoader } from "@/hooks/useTableViewportLoader";
 import { tableSyncBase } from "@/lib/table-sync";
 import { liveQuery } from "dexie";
 import { localDb } from "@/lib/local-db";
@@ -22,6 +23,7 @@ import {
   isTableAttachment,
   saveTableViews,
   listTableAttachmentResourceIds,
+  SHARED_TABLE_RECORD_LIMIT,
   TABLE_ATTACHMENT_LIMIT,
   TABLE_FIELD_LIMIT,
   TABLE_RECORD_LIMIT,
@@ -579,9 +581,20 @@ export const TableEditorPane = ({
   }, [weekRevision, relativeWeek]);
   const visibleRecords = useMemo(() => {
     if (!document || !activeView) return [];
-    const records = document.computed ? document.records.map(row => tableDisplayRecord(document, row)) : document.records;
+    const hasDerived = Boolean(document.computed && Object.keys(document.computed).length)
+      || document.fields.some((field) => field.type === "formula");
+    const records = hasDerived ? document.records.map((row) => tableDisplayRecord(document, row)) : document.records;
     return applyTableView(document, records, activeView);
   }, [activeView, document, weekRevision]);
+
+  const viewport = useTableViewportLoader({
+    memoId: memo.id,
+    memoRevision: memo.revision,
+    document,
+    activeView,
+    inlineRecords: visibleRecords,
+    enabled: Boolean(document && activeView && !activeView.layout),
+  });
   const selectView = (id: string) => {
     setSelectedViewId(id);
     try { window.localStorage.setItem(viewSelectionKey(memo.id), id); } catch { /* device preference only */ }
@@ -670,8 +683,9 @@ export const TableEditorPane = ({
     ? t("structuredTable.recordCountFiltered", { count: visibleRecords.length, total: document.records.length })
     : t("structuredTable.recordCount", { count: document.records.length });
   const saveLabel = saveError ? saveError : saving ? t("structuredTable.saving") : dirty ? t("structuredTable.unsaved") : !readOnly && document ? t("structuredTable.saved") : "";
+  const maxRecordLimit = viewport.sharedTableBacked ? SHARED_TABLE_RECORD_LIMIT : TABLE_RECORD_LIMIT;
   const fieldLimitReached = document.fields.length >= TABLE_FIELD_LIMIT;
-  const recordLimitReached = document.records.length >= TABLE_RECORD_LIMIT;
+  const recordLimitReached = viewport.totalRowCount >= maxRecordLimit;
 
   const refreshBlocked = refreshing || saving || dirty || isLocalMemoId(memo.id);
   const refreshTable = async () => {
@@ -867,7 +881,7 @@ export const TableEditorPane = ({
         </Tooltip>
       </div>
       <div className="flex flex-wrap items-center">
-        <div className="min-w-0 flex-1"><TableViewControls fields={document.fields.map(field => ({ ...field, computed: Object.hasOwn(document.computed ?? {}, field.id) }))}
+        <div className="min-w-0 flex-1"><TableViewControls fields={document.fields.map(field => ({ ...field, computed: Object.hasOwn(document.computed ?? {}, field.id) || field.type === "formula" || field.type === "lookup" }))}
           views={views} active={activeView} readOnly={readOnly}
           onSelect={selectView} onCommit={(next, selected) => commitDefinition(saveTableViews(document, next), selected)} /></div>
         {!readOnly && undoDocument && <Tooltip>
@@ -918,6 +932,10 @@ export const TableEditorPane = ({
             storageKey={`edgeever.table-columns:${scope}:memo:${memo.id}:${activeView.id}`}
             document={document}
             records={rows}
+            totalRowCount={viewport.totalRowCount}
+            maxRecordLimit={maxRecordLimit}
+            getRecordAt={viewport.pagedMode ? viewport.getRecordAt : undefined}
+            onVisibleRegionChanged={viewport.pagedMode ? viewport.onVisibleRegionChanged : undefined}
             sorts={activeView.sorts}
             readOnly={readOnly}
             filtered={filtered}

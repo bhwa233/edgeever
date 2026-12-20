@@ -21,6 +21,7 @@ export const TABLE_VIEW_OPERATORS = {
   attachment: EMPTY_OPERATORS,
   relation: EMPTY_OPERATORS,
   lookup: ["contains", "notContains", ...EMPTY_OPERATORS],
+  formula: TEXT_OPERATORS,
 } as const;
 
 export type TableViewOperator = (typeof TABLE_VIEW_OPERATORS)[keyof typeof TABLE_VIEW_OPERATORS][number];

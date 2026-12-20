@@ -829,6 +829,7 @@ export const es = {
       "multi_select": "Selección múltiple",
       "relation": "Relación",
       "lookup": "Búsqueda",
+      "formula": "Fórmula",
       "attachment": "Archivo adjunto"
     },
     "operators": {

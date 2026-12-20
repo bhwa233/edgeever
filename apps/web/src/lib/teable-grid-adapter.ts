@@ -250,6 +250,8 @@ export const parseCellEditValue = (field: TableField, cell: Pick<IInnerCell, "ty
         : [];
     case "lookup":
       return null;
+    case "formula":
+      return null;
     case "url": {
       const raw = cell.data;
       if (Array.isArray(raw)) {
@@ -284,7 +286,7 @@ export const formatCellForClipboard = (field: TableField, value: TableCellValue)
 };
 
 export const coercePastedText = (field: TableField, raw: string): TableCellValue | undefined => {
-  if (field.type === "attachment" || field.type === "relation" || field.type === "lookup") return undefined;
+  if (field.type === "attachment" || field.type === "relation" || field.type === "lookup" || field.type === "formula") return undefined;
   const trimmed = raw.trim();
   switch (field.type) {
     case "checkbox": {
@@ -448,7 +450,7 @@ export const emptyValueForField = (type: TableFieldType): TableCellValue => {
 };
 
 export const availableStatisticsForField = (type: TableFieldType): ColumnStatisticKind[] => {
-  if (type === "number") {
+  if (type === "number" || type === "formula") {
     return ["none", "count", "filled", "empty", "unique", "sum", "avg", "min", "max"];
   }
   if (type === "checkbox") {

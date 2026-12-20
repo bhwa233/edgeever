@@ -1,11 +1,33 @@
-import type { TableAttachment, TableCellValue, TableField, TableFieldType, TableRecord } from "@edgeever/shared";
-import type { IGridTheme, IInnerCell, ISelectChoice, ISelectChoiceSorted } from "@/components/teable-grid";
+import {
+  formatTableDisplayValue,
+  isTableAttachment,
+  type TableAttachment,
+  type TableCellValue,
+  type TableField,
+  type TableFieldType,
+  type TableRecord,
+} from "@edgeever/shared";
+import type { IColumnStatistics, IGridTheme, IInnerCell, ISelectChoice, ISelectChoiceSorted } from "@/components/teable-grid";
+
+export type ColumnStatisticKind =
+  | "none"
+  | "count"
+  | "filled"
+  | "empty"
+  | "unique"
+  | "sum"
+  | "avg"
+  | "min"
+  | "max"
+  | "checked"
+  | "percentChecked";
 
 export type TableColumnLayout = {
   order: string[];
   hidden: string[];
   widths: Record<string, number>;
   freezeColumnCount?: number;
+  statistics?: Record<string, ColumnStatisticKind>;
 };
 
 export const DEFAULT_COLUMN_WIDTH = 180;
@@ -16,7 +38,11 @@ export const DEFAULT_NUMBER_COLUMN_WIDTH = 130;
 export const defaultWidthForField = (field: Pick<TableField, "type">): number => {
   switch (field.type) {
     case "attachment":
+    case "relation":
+    case "lookup":
       return DEFAULT_ATTACHMENT_COLUMN_WIDTH;
+    case "multi_select":
+      return 210;
     case "checkbox":
       return DEFAULT_CHECKBOX_COLUMN_WIDTH;
     case "number":
@@ -38,6 +64,7 @@ export const readTableColumnLayout = (storageKey: string, defaultHidden: string[
         hidden: parsed.hidden.filter((item): item is string => typeof item === "string"),
         widths: parsed.widths,
         freezeColumnCount: typeof parsed.freezeColumnCount === "number" ? Math.max(0, parsed.freezeColumnCount) : 1,
+        statistics: parsed.statistics && typeof parsed.statistics === "object" ? parsed.statistics : undefined,
       };
     }
   } catch {
@@ -142,13 +169,14 @@ const hashOption = (label: string): number => {
 
 export const buildSelectChoices = (
   options: readonly string[] | undefined,
-  currentValue: string | null,
+  currentValue: string | readonly string[] | null,
   isDark: boolean,
 ): { choiceMap: Record<string, ISelectChoice>; choiceSorted: ISelectChoiceSorted[] } => {
   const palette = isDark ? DARK_OPTION_PALETTE : LIGHT_OPTION_PALETTE;
   const names = [...(options ?? [])];
-  if (currentValue && !names.includes(currentValue)) {
-    names.push(currentValue);
+  const extras = Array.isArray(currentValue) ? currentValue : currentValue ? [currentValue] : [];
+  for (const extra of extras) {
+    if (extra && !names.includes(extra)) names.push(extra);
   }
   const choiceMap: Record<string, ISelectChoice> = {};
   const choiceSorted: ISelectChoiceSorted[] = [];
@@ -195,6 +223,33 @@ export const parseCellEditValue = (field: TableField, cell: Pick<IInnerCell, "ty
       }
       return null;
     }
+    case "multi_select": {
+      const raw = cell.data;
+      if (raw === null || raw === undefined) return [];
+      if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        return trimmed ? [trimmed] : [];
+      }
+      if (Array.isArray(raw)) {
+        const values: string[] = [];
+        for (const item of raw) {
+          const text = typeof item === "string"
+            ? item.trim()
+            : item && typeof item === "object" && "title" in item && typeof item.title === "string"
+              ? item.title.trim()
+              : "";
+          if (text && !values.includes(text)) values.push(text);
+        }
+        return values;
+      }
+      return [];
+    }
+    case "relation":
+      return Array.isArray(cell.data)
+        ? cell.data.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [];
+    case "lookup":
+      return null;
     case "url": {
       const raw = cell.data;
       if (Array.isArray(raw)) {
@@ -218,13 +273,18 @@ export const parseCellEditValue = (field: TableField, cell: Pick<IInnerCell, "ty
 
 export const formatCellForClipboard = (field: TableField, value: TableCellValue): string => {
   if (field.type === "checkbox") return value === true ? "true" : "false";
-  if (Array.isArray(value)) return value.map((item) => item.filename).join(", ");
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === "string" ? item : isTableAttachment(item) ? item.filename : ""))
+      .filter(Boolean)
+      .join(", ");
+  }
   if (value === null || value === undefined) return "";
   return String(value);
 };
 
 export const coercePastedText = (field: TableField, raw: string): TableCellValue | undefined => {
-  if (field.type === "attachment") return undefined;
+  if (field.type === "attachment" || field.type === "relation" || field.type === "lookup") return undefined;
   const trimmed = raw.trim();
   switch (field.type) {
     case "checkbox": {
@@ -242,6 +302,10 @@ export const coercePastedText = (field: TableField, raw: string): TableCellValue
     case "select": {
       if (!trimmed) return null;
       return trimmed;
+    }
+    case "multi_select": {
+      if (!trimmed) return [];
+      return [...new Set(trimmed.split(/[,，;；]/).map((item) => item.trim()).filter(Boolean))];
     }
     case "url":
     case "date":
@@ -379,8 +443,153 @@ export const buildTsvFromSelection = (
 
 export const emptyValueForField = (type: TableFieldType): TableCellValue => {
   if (type === "checkbox") return false;
-  if (type === "attachment") return [];
+  if (type === "attachment" || type === "multi_select" || type === "relation") return [];
   return null;
+};
+
+export const availableStatisticsForField = (type: TableFieldType): ColumnStatisticKind[] => {
+  if (type === "number") {
+    return ["none", "count", "filled", "empty", "unique", "sum", "avg", "min", "max"];
+  }
+  if (type === "checkbox") {
+    return ["none", "count", "checked", "percentChecked"];
+  }
+  return ["none", "count", "filled", "empty", "unique"];
+};
+
+const STAT_LABELS_ZH: Record<ColumnStatisticKind, string> = {
+  none: "无",
+  count: "计数",
+  filled: "非空",
+  empty: "空值",
+  unique: "去重",
+  sum: "求和",
+  avg: "平均",
+  min: "最小",
+  max: "最大",
+  checked: "已勾选",
+  percentChecked: "勾选率",
+};
+
+const STAT_LABELS_EN: Record<ColumnStatisticKind, string> = {
+  none: "None",
+  count: "Count",
+  filled: "Filled",
+  empty: "Empty",
+  unique: "Unique",
+  sum: "Sum",
+  avg: "Avg",
+  min: "Min",
+  max: "Max",
+  checked: "Checked",
+  percentChecked: "Checked %",
+};
+
+export const statisticLabel = (kind: ColumnStatisticKind, isChinese: boolean): string =>
+  (isChinese ? STAT_LABELS_ZH : STAT_LABELS_EN)[kind];
+
+const formatNumberCompact = (value: number): string => {
+  if (Number.isInteger(value)) return String(value);
+  return Number(value.toFixed(2)).toString();
+};
+
+const isCellValueEmpty = (field: TableField, value: TableCellValue): boolean => {
+  if (field.type === "checkbox") return value !== true;
+  if (Array.isArray(value)) return value.length === 0;
+  return value === null || value === undefined || value === "";
+};
+
+export const computeColumnStatisticText = (
+  field: TableField,
+  records: TableRecord[],
+  kind: ColumnStatisticKind,
+  isChinese: boolean,
+  resolvedLookupValues?: (record: TableRecord) => string[],
+): string => {
+  if (kind === "none") return "";
+  const label = statisticLabel(kind, isChinese);
+  const total = records.length;
+
+  if (kind === "count") return `${label} ${total}`;
+
+  const getValue = (record: TableRecord): TableCellValue =>
+    field.type === "lookup" && resolvedLookupValues ? resolvedLookupValues(record) : (record.cells[field.id] ?? null);
+
+  if (kind === "checked" || kind === "percentChecked") {
+    let checked = 0;
+    for (const row of records) {
+      if (getValue(row) === true) checked += 1;
+    }
+    if (kind === "checked") return `${label} ${checked}`;
+    const pct = total === 0 ? 0 : Math.round((checked / total) * 100);
+    return `${label} ${pct}%`;
+  }
+
+  if (kind === "filled" || kind === "empty") {
+    let filled = 0;
+    for (const row of records) {
+      if (!isCellValueEmpty(field, getValue(row))) filled += 1;
+    }
+    return `${label} ${kind === "filled" ? filled : total - filled}`;
+  }
+
+  if (kind === "unique") {
+    const uniq = new Set<string>();
+    for (const row of records) {
+      const val = getValue(row);
+      if (isCellValueEmpty(field, val)) continue;
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          const text = typeof item === "string" ? item : isTableAttachment(item) ? item.filename : "";
+          if (text) uniq.add(text);
+        }
+      } else {
+        uniq.add(formatTableDisplayValue(val));
+      }
+    }
+    return `${label} ${uniq.size}`;
+  }
+
+  const numbers: number[] = [];
+  for (const row of records) {
+    const val = getValue(row);
+    const num = typeof val === "number" ? val : typeof val === "string" && val.trim() !== "" ? Number(val) : Number.NaN;
+    if (Number.isFinite(num)) numbers.push(num);
+  }
+  if (!numbers.length) return `${label} —`;
+  if (kind === "sum") return `${label} ${formatNumberCompact(numbers.reduce((a, b) => a + b, 0))}`;
+  if (kind === "avg") return `${label} ${formatNumberCompact(numbers.reduce((a, b) => a + b, 0) / numbers.length)}`;
+  if (kind === "min") return `${label} ${formatNumberCompact(Math.min(...numbers))}`;
+  if (kind === "max") return `${label} ${formatNumberCompact(Math.max(...numbers))}`;
+  return "";
+};
+
+export const buildColumnStatistics = (
+  visibleFields: TableField[],
+  records: TableRecord[],
+  statistics: Record<string, ColumnStatisticKind> | undefined,
+  isChinese: boolean,
+  getLookupValues?: (field: TableField, record: TableRecord) => string[],
+): IColumnStatistics => {
+  const result: IColumnStatistics = {};
+  visibleFields.forEach((field, index) => {
+    const configured = statistics?.[field.id];
+    const kind: ColumnStatisticKind = configured ?? (index === 0 ? "count" : "none");
+    if (kind === "none") {
+      result[field.id] = { total: "" };
+    } else {
+      result[field.id] = {
+        total: computeColumnStatisticText(
+          field,
+          records,
+          kind,
+          isChinese,
+          getLookupValues ? (record) => getLookupValues(field, record) : undefined,
+        ),
+      };
+    }
+  });
+  return result;
 };
 
 export const buildTeableGridTheme = (isDark: boolean): Partial<IGridTheme> => {

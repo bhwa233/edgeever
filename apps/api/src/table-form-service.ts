@@ -79,6 +79,25 @@ const submissionValue = (field: TableField, value: unknown, attachments: Map<str
     }
     return option;
   }
+  if (field.type === "multi_select") {
+    const raw = Array.isArray(value)
+      ? value
+      : typeof value === "string" && value.trim()
+        ? value.split(/[,，]/).map((item) => item.trim()).filter(Boolean)
+        : [];
+    const allowed = new Set(field.options ?? []);
+    const selected: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== "string") continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      if (allowed.size && !allowed.has(trimmed)) {
+        throw new AppError("table_form_invalid", "Choose from the listed options.", 400);
+      }
+      if (!selected.includes(trimmed)) selected.push(trimmed);
+    }
+    return selected;
+  }
   if (field.type === "url") {
     const url = typeof value === "string" ? value.trim() : "";
     if (url && !URL_PATTERN.test(url)) throw new AppError("table_form_invalid", "Enter a link that starts with http:// or https://.", 400);
@@ -107,7 +126,9 @@ const submissionValue = (field: TableField, value: unknown, attachments: Map<str
 const valueMissing = (field: TableField, value: TableCellValue) => {
   if (field.type === "checkbox") return value !== true;
   if (field.type === "number") return value === null;
-  if (field.type === "attachment") return !Array.isArray(value) || value.length === 0;
+  if (field.type === "attachment" || field.type === "multi_select" || field.type === "relation") {
+    return !Array.isArray(value) || value.length === 0;
+  }
   return value === null || value === "";
 };
 
@@ -131,7 +152,9 @@ export const buildTableFormSubmission = (
   const requested = new Set<string>();
   for (const value of Object.values(nextCells)) {
     if (!Array.isArray(value)) continue;
-    for (const file of value) requested.add(file.resourceId);
+    for (const file of value) {
+      if (typeof file !== "string") requested.add(file.resourceId);
+    }
   }
   for (const resourceId of requested) {
     if (!attachments.has(resourceId)) throw new AppError("table_form_invalid", "Upload the attachment again.", 400);
@@ -166,7 +189,7 @@ export const appendTableFormSubmission = async (
       try {
         await applySharedMemoRecords(db, form.workspace_id, shared, header, { puts: [record], deletes: [] },
           { actorType: "user", actorId: form.created_by }, "table-form");
-        return { usedResourceIds: Object.values(values).flatMap((value) => Array.isArray(value) ? value.map((file) => file.resourceId) : []) };
+        return { usedResourceIds: Object.values(values).flatMap((value) => Array.isArray(value) ? value.flatMap((file) => typeof file === "string" ? [] : [file.resourceId]) : []) };
       } catch (error) {
         if (error instanceof AppError && error.code === "revision_conflict") continue;
         throw error;
@@ -198,7 +221,7 @@ export const appendTableFormSubmission = async (
     );
     if ("memo" in saved) {
       const usedResourceIds = Object.values(nextCells).flatMap((value) => (
-        Array.isArray(value) ? value.map((file) => file.resourceId) : []
+        Array.isArray(value) ? value.flatMap((file) => (typeof file === "string" ? [] : [file.resourceId])) : []
       ));
       return { usedResourceIds };
     }

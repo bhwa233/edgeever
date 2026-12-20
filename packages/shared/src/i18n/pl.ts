@@ -611,7 +611,7 @@ export const pl = {
     listCounts: "Rekordy: {{records}} · pola: {{fields}}",
     newField: "Pole {{index}}",
     fieldLimit: "Maksymalnie 40 pól",
-    recordLimit: "Maksymalnie 2000 rekordów",
+    recordLimit: "Maksymalnie 10000 rekordów",
     unreadable: "Nie udało się odczytać tej bazy danych",
     saveError: "Nie udało się zapisać bazy danych",
     editSessionError: "Nie udało się rozpocząć bezpiecznej sesji edycji. Spróbuj ponownie później.",
@@ -676,6 +676,9 @@ export const pl = {
       date: "Data",
       select: "Lista wyboru",
       url: "Link",
+      multi_select: "Wielokrotny wybór",
+      relation: "Relacja",
+      lookup: "Wyszukiwanie",
       attachment: "Załącznik",
     },
     operators: {

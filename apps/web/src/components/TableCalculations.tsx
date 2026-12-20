@@ -59,7 +59,7 @@ export function TableCalculations({ document, commit }: { document: TableDocumen
   const [rules, setRules] = useState(document.rules ?? []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const fields = document.fields.filter(field => field.type !== "attachment");
+  const fields = document.fields.filter(field => field.type !== "attachment" && field.type !== "multi_select" && field.type !== "relation" && field.type !== "lookup");
   const targets = fields.filter(field => !Object.hasOwn(computed, field.id));
   const views = getTableViews(document);
   const update = (index: number, rule: TableRule) => setRules(rules.map((item, i) => i === index ? rule : item));

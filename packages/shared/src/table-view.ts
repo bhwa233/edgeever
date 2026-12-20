@@ -16,8 +16,11 @@ export const TABLE_VIEW_OPERATORS = {
   date: ["eq", "lt", "gt", "between", "thisWeek", ...EMPTY_OPERATORS],
   datetime: EMPTY_OPERATORS,
   select: ["eq", "neq", ...EMPTY_OPERATORS],
+  multi_select: ["contains", "notContains", ...EMPTY_OPERATORS],
   checkbox: ["eq"],
   attachment: EMPTY_OPERATORS,
+  relation: EMPTY_OPERATORS,
+  lookup: ["contains", "notContains", ...EMPTY_OPERATORS],
 } as const;
 
 export type TableViewOperator = (typeof TABLE_VIEW_OPERATORS)[keyof typeof TABLE_VIEW_OPERATORS][number];
@@ -83,7 +86,10 @@ export const matchesTypedTableFilter = (
     case "neq": return value !== expected;
     case "contains":
     case "notContains": {
-      const contains = String(value ?? "").toLocaleLowerCase().includes(String(expected).trim().toLocaleLowerCase());
+      const needle = String(expected).trim().toLocaleLowerCase();
+      const contains = Array.isArray(value)
+        ? value.some((item) => typeof item === "string" && item.toLocaleLowerCase().includes(needle))
+        : String(value ?? "").toLocaleLowerCase().includes(needle);
       return filter.operator === "contains" ? contains : !contains;
     }
     case "thisWeek": return Boolean(week && typeof value === "string" && value >= week[0] && value <= week[1]);

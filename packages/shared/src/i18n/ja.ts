@@ -611,7 +611,7 @@ export const ja = {
     listCounts: "{{records}} 件 · {{fields}} フィールド",
     newField: "フィールド {{index}}",
     fieldLimit: "フィールドは 40 個まで",
-    recordLimit: "レコードは 2000 件まで",
+    recordLimit: "レコードは 10000 件まで",
     unreadable: "このデータベースを読み取れません",
     saveError: "データベースを保存できませんでした",
     editSessionError: "安全な編集セッションを開始できません。しばらくしてから再度お試しください。",
@@ -676,6 +676,9 @@ export const ja = {
       date: "日付",
       select: "選択",
       url: "リンク",
+      multi_select: "複数選択",
+      relation: "リレーション",
+      lookup: "ルックアップ",
       attachment: "添付ファイル",
     },
     operators: {

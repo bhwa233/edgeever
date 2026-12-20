@@ -10,11 +10,24 @@ import {
 export * from "./table-view";
 
 export const TABLE_SCHEMA_VERSION = 1 as const;
-export const TABLE_FIELD_LIMIT = 40;
-export const TABLE_RECORD_LIMIT = 2000;
-export const TABLE_FIELD_TYPES = ["text", "number", "checkbox", "date", "datetime", "select", "url", "attachment"] as const;
+export const TABLE_FIELD_LIMIT = 60;
+export const TABLE_RECORD_LIMIT = 10_000;
+export const TABLE_FIELD_TYPES = [
+  "text",
+  "number",
+  "checkbox",
+  "date",
+  "datetime",
+  "select",
+  "multi_select",
+  "url",
+  "attachment",
+  "relation",
+  "lookup",
+] as const;
 export const TABLE_FILTER_OPERATORS = ["contains", "eq", "empty", "notEmpty"] as const;
 export const TABLE_ATTACHMENT_LIMIT = 10;
+export const TABLE_RELATION_LIMIT = 50;
 export const TABLE_ATTACHMENT_FILTER_OPERATORS = ["empty", "notEmpty"] as const;
 
 export type TableFieldType = (typeof TABLE_FIELD_TYPES)[number];
@@ -25,13 +38,25 @@ export type TableAttachment = {
   mimeType: string;
   byteSize: number;
 };
-export type TableCellValue = string | number | boolean | null | TableAttachment[];
+export type TableCellValue = string | number | boolean | null | string[] | TableAttachment[];
+
+export type TableRelationConfig = {
+  targetMemoId: string;
+  displayFieldId?: string;
+};
+
+export type TableLookupConfig = {
+  relationFieldId: string;
+  targetFieldId: string;
+};
 
 export type TableField = {
   id: string;
   name: string;
   type: TableFieldType;
   options?: string[];
+  relation?: TableRelationConfig;
+  lookup?: TableLookupConfig;
 };
 
 export type TableRecord = {
@@ -155,6 +180,29 @@ const cleanAttachment = (value: unknown): TableAttachment | null => {
 export const tableAttachmentUrl = (resourceId: string) =>
   `/api/v1/resources/${encodeURIComponent(resourceId)}/blob`;
 
+export const isTableAttachment = (value: unknown): value is TableAttachment =>
+  isRecord(value) && typeof value.resourceId === "string" && typeof value.filename === "string";
+
+export const isStringArray = (value: TableCellValue): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const cleanStringList = (value: unknown, limit: number, maxLen = FIELD_NAME_LIMIT): string[] => {
+  const raw = Array.isArray(value)
+    ? value
+    : typeof value === "string" && value.trim()
+      ? value.split(/[,，]/)
+      : [];
+  const items: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const cleaned = item.replace(/\s+/g, " ").trim().slice(0, maxLen);
+    if (!cleaned || items.includes(cleaned)) continue;
+    items.push(cleaned);
+    if (items.length >= limit) break;
+  }
+  return items;
+};
+
 export const coerceTableCell = (field: TableField, value: unknown): TableCellValue => {
   if (field.type === "attachment") {
     const items = Array.isArray(value) ? value : [];
@@ -167,6 +215,15 @@ export const coerceTableCell = (field: TableField, value: unknown): TableCellVal
     }
     return attachments;
   }
+  if (field.type === "multi_select") {
+    return cleanStringList(value, OPTION_LIMIT, FIELD_NAME_LIMIT);
+  }
+  if (field.type === "relation") {
+    return cleanStringList(value, TABLE_RELATION_LIMIT, 80);
+  }
+  if (field.type === "lookup") {
+    return null;
+  }
   if (field.type === "checkbox") {
     return value === true || value === "true" || value === 1 || value === "1";
   }
@@ -176,7 +233,10 @@ export const coerceTableCell = (field: TableField, value: unknown): TableCellVal
     return Number.isFinite(number) ? number : null;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => cleanAttachment(item)?.filename ?? "").filter(Boolean).join(", ").slice(0, CELL_TEXT_LIMIT);
+    const strings = value
+      .map((item) => (typeof item === "string" ? item.trim() : cleanAttachment(item)?.filename ?? ""))
+      .filter(Boolean);
+    return strings.join(", ").slice(0, CELL_TEXT_LIMIT);
   }
   if (value === null || value === undefined) return "";
   return String(value).slice(0, CELL_TEXT_LIMIT);
@@ -193,7 +253,9 @@ export const listTableAttachmentResourceIds = (document: TableDocument | null | 
     for (const field of fields) {
       const value = record.cells[field.id];
       if (!Array.isArray(value)) continue;
-      for (const attachment of value) ids.add(attachment.resourceId);
+      for (const attachment of value) {
+        if (isTableAttachment(attachment)) ids.add(attachment.resourceId);
+      }
     }
   }
   return ids;
@@ -239,12 +301,37 @@ function parseTableCalculations(value: Record<string, unknown>, fields: TableFie
   return config;
 }
 
+const cleanRelationConfig = (value: unknown): TableRelationConfig | undefined => {
+  if (!isRecord(value) || typeof value.targetMemoId !== "string" || !value.targetMemoId.trim()) return undefined;
+  const targetMemoId = value.targetMemoId.trim().slice(0, 80);
+  const displayFieldId = typeof value.displayFieldId === "string" && value.displayFieldId.trim()
+    ? value.displayFieldId.trim().slice(0, 80)
+    : undefined;
+  return displayFieldId ? { targetMemoId, displayFieldId } : { targetMemoId };
+};
+
+const cleanLookupConfig = (value: unknown): TableLookupConfig | undefined => {
+  if (!isRecord(value) || typeof value.relationFieldId !== "string" || typeof value.targetFieldId !== "string") return undefined;
+  const relationFieldId = value.relationFieldId.trim().slice(0, 80);
+  const targetFieldId = value.targetFieldId.trim().slice(0, 80);
+  if (!relationFieldId || !targetFieldId) return undefined;
+  return { relationFieldId, targetFieldId };
+};
+
 const parseField = (value: unknown): TableField | null => {
   if (!isRecord(value) || typeof value.id !== "string" || !value.id || value.id.length > 80) return null;
   if (!TABLE_FIELD_TYPES.includes(value.type as TableFieldType)) return null;
   const type = value.type as TableFieldType;
   const field: TableField = { id: value.id, name: cleanName(value.name, "字段"), type };
-  if (type === "select") field.options = cleanOptions(value.options);
+  if (type === "select" || type === "multi_select") field.options = cleanOptions(value.options);
+  if (type === "relation") {
+    const relation = cleanRelationConfig(value.relation);
+    if (relation) field.relation = relation;
+  }
+  if (type === "lookup") {
+    const lookup = cleanLookupConfig(value.lookup);
+    if (lookup) field.lookup = lookup;
+  }
   return field;
 };
 
@@ -372,7 +459,11 @@ export const saveTableViews = (document: TableDocument, views: NamedTableView[])
 type TableDocumentMetadata = Pick<TableData, "fields" | "computed"> & { recordCount: number };
 
 export const tableFormFields = ({ fields, computed }: Pick<TableData, "fields" | "computed">) =>
-  computed ? fields.filter(field => !Object.hasOwn(computed, field.id)) : fields;
+  fields.filter((field) =>
+    field.type !== "relation" &&
+    field.type !== "lookup" &&
+    (!computed || !Object.hasOwn(computed, field.id)),
+  );
 
 const decodeTableDocumentMarker = (markdown: string | null | undefined): string | null => {
   const raw = markdown?.match(TABLE_COMMENT)?.[1];
@@ -455,11 +546,19 @@ export const stripTableDocumentMarker = (markdown: string | null | undefined) =>
 const markdownLabel = (value: string) => value.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
 
 const attachmentNames = (value: TableCellValue) =>
-  Array.isArray(value) ? value.map((item) => item.filename).filter(Boolean) : [];
+  Array.isArray(value)
+    ? value.filter(isTableAttachment).map((item) => item.filename).filter(Boolean)
+    : [];
 
 const markdownCell = (field: TableField, value: TableCellValue, attachmentUrl = tableAttachmentUrl) => {
   if (field.type === "attachment" && Array.isArray(value)) {
-    return value.map((item) => `[${markdownLabel(item.filename)}](${attachmentUrl(item.resourceId)})`).join(" ");
+    return value
+      .filter(isTableAttachment)
+      .map((item) => `[${markdownLabel(item.filename)}](${attachmentUrl(item.resourceId)})`)
+      .join(" ");
+  }
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string").join(", ").replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
   }
   if (value === null || value === undefined || value === "") return "";
   const text = field.type === "checkbox" ? (value === true ? "true" : "false") : String(value);
@@ -530,7 +629,7 @@ export const createDefaultTableDocument = (labels: TableSeedLabels = {}): Legacy
 
 const csvCell = (value: TableCellValue) => {
   const text = Array.isArray(value)
-    ? attachmentNames(value).join("; ")
+    ? value.map((item) => (typeof item === "string" ? item : isTableAttachment(item) ? item.filename : "")).filter(Boolean).join("; ")
     : value === null || value === undefined ? "" : value === true ? "true" : value === false ? "false" : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text;
 };
@@ -551,6 +650,10 @@ const cellSortText = (field: TableField, value: TableCellValue) => {
     const names = attachmentNames(value);
     return names.length ? `${String(names.length).padStart(4, "0")} ${names.join(" ")}` : null;
   }
+  if (Array.isArray(value)) {
+    const items = value.filter((item): item is string => typeof item === "string").filter(Boolean);
+    return items.length ? items.join(", ") : null;
+  }
   if (value === null || value === undefined || value === "") return null;
   if (field.type === "number") return typeof value === "number" ? value : null;
   if (field.type === "checkbox") return value === true ? 1 : 0;
@@ -566,6 +669,15 @@ const matchesFilter = (field: TableField, value: TableCellValue, filter: TableFi
     const expected = (filter.value ?? "").trim().toLocaleLowerCase();
     if (filter.operator === "eq") return names.some((name) => name.toLocaleLowerCase() === expected);
     return names.some((name) => name.toLocaleLowerCase().includes(expected));
+  }
+  if (Array.isArray(value)) {
+    const items = value.filter((item): item is string => typeof item === "string").filter(Boolean);
+    const empty = items.length === 0;
+    if (filter.operator === "empty") return empty;
+    if (filter.operator === "notEmpty") return !empty;
+    const expected = (filter.value ?? "").trim().toLocaleLowerCase();
+    if (filter.operator === "eq") return items.some((item) => item.toLocaleLowerCase() === expected);
+    return items.some((item) => item.toLocaleLowerCase().includes(expected));
   }
   const empty = field.type === "checkbox" ? value !== true : value === null || value === "";
   if (filter.operator === "empty") return empty;
@@ -626,7 +738,14 @@ export const applyTableView = (
 
 export const addTableField = (document: TableDocument, field: TableField): TableDocument => {
   if (document.fields.length >= TABLE_FIELD_LIMIT || document.fields.some((item) => item.id === field.id)) return document;
-  const nextField = field.type === "select" ? { ...field, options: field.options ?? [] } : { ...field, options: undefined };
+  const nextField: TableField = {
+    id: field.id,
+    name: cleanName(field.name, "字段"),
+    type: field.type,
+    ...(field.type === "select" || field.type === "multi_select" ? { options: cleanOptions(field.options ?? []) } : {}),
+    ...(field.type === "relation" && field.relation ? { relation: cleanRelationConfig(field.relation) } : {}),
+    ...(field.type === "lookup" && field.lookup ? { lookup: cleanLookupConfig(field.lookup) } : {}),
+  };
   return {
     ...(field.type === "datetime" ? { ...document, schemaVersion: TABLE_LAYOUT_SCHEMA_VERSION, views: getTableViews(document) } : document),
     fields: [...document.fields, nextField],
@@ -634,7 +753,11 @@ export const addTableField = (document: TableDocument, field: TableField): Table
   };
 };
 
-export const updateTableField = (document: TableDocument, fieldId: string, patch: Partial<Pick<TableField, "name" | "type" | "options">>): TableDocument => {
+export const updateTableField = (
+  document: TableDocument,
+  fieldId: string,
+  patch: Partial<Pick<TableField, "name" | "type" | "options" | "relation" | "lookup">>,
+): TableDocument => {
   const current = document.fields.find((field) => field.id === fieldId);
   if (!current) return document;
   if (patch.type && patch.type !== current.type && calculationFields(document).has(fieldId)) {
@@ -643,12 +766,23 @@ export const updateTableField = (document: TableDocument, fieldId: string, patch
   if (patch.type && patch.type !== current.type && getTableViews(document).some(view => view.layout?.fieldId === fieldId)) {
     throw new Error("Change the view layout before changing this field type");
   }
+  const nextType = patch.type ?? current.type;
   const next: TableField = {
-    ...current,
+    id: current.id,
     name: patch.name === undefined ? current.name : cleanName(patch.name, current.name),
-    type: patch.type ?? current.type,
+    type: nextType,
   };
-  if (next.type === "select") next.options = cleanOptions(patch.options ?? current.options ?? []);
+  if (next.type === "select" || next.type === "multi_select") {
+    next.options = cleanOptions(patch.options ?? current.options ?? []);
+  }
+  if (next.type === "relation") {
+    const relation = cleanRelationConfig(patch.relation ?? current.relation);
+    if (relation) next.relation = relation;
+  }
+  if (next.type === "lookup") {
+    const lookup = cleanLookupConfig(patch.lookup ?? current.lookup);
+    if (lookup) next.lookup = lookup;
+  }
   const updated = document.schemaVersion !== TABLE_SCHEMA_VERSION && next.type !== current.type
     ? { ...document, views: document.views.map((view) => ({
       ...view,
@@ -732,6 +866,71 @@ export const replaceTableView = (document: LegacyTableDocument, view: TableView)
   ...document,
   view: parseView(view, new Set(document.fields.map((field) => field.id))),
 });
+
+export const formatTableDisplayValue = (value: TableCellValue): string => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === "string" ? item : isTableAttachment(item) ? item.filename : ""))
+      .filter(Boolean)
+      .join(", ");
+  }
+  return String(value);
+};
+
+export const getTargetRecordLabel = (
+  targetDoc: TableDocument,
+  record: TableRecord,
+  displayFieldId?: string,
+): string => {
+  const displayRecord = tableDisplayRecord(targetDoc, record);
+  const preferredField = (displayFieldId ? targetDoc.fields.find((f) => f.id === displayFieldId) : undefined)
+    ?? targetDoc.fields.find((f) => f.type === "text")
+    ?? targetDoc.fields[0];
+  if (!preferredField) return record.id;
+  const formatted = formatTableDisplayValue(displayRecord.cells[preferredField.id] ?? null).trim();
+  return formatted || record.id;
+};
+
+export const resolveLookupCellValues = (
+  document: TableDocument,
+  record: TableRecord,
+  lookupField: TableField,
+  targetTablesByMemoId: ReadonlyMap<string, TableDocument>,
+): string[] => {
+  if (lookupField.type !== "lookup" || !lookupField.lookup) return [];
+  const relationField = document.fields.find(
+    (field) => field.id === lookupField.lookup?.relationFieldId && field.type === "relation",
+  );
+  const targetMemoId = relationField?.relation?.targetMemoId;
+  if (!relationField || !targetMemoId) return [];
+  const targetDoc = targetTablesByMemoId.get(targetMemoId);
+  if (!targetDoc) return [];
+  const rawLinks = record.cells[relationField.id];
+  if (!Array.isArray(rawLinks)) return [];
+  const linkedIds = rawLinks.filter((item): item is string => typeof item === "string");
+  if (!linkedIds.length) return [];
+
+  const targetById = new Map(targetDoc.records.map((row) => [row.id, row]));
+  const values: string[] = [];
+  for (const id of linkedIds) {
+    const targetRow = targetById.get(id);
+    if (!targetRow) continue;
+    const displayRow = tableDisplayRecord(targetDoc, targetRow);
+    const val = displayRow.cells[lookupField.lookup.targetFieldId] ?? null;
+    if (Array.isArray(val)) {
+      for (const entry of val) {
+        const str = typeof entry === "string" ? entry.trim() : isTableAttachment(entry) ? entry.filename : "";
+        if (str) values.push(str);
+      }
+    } else {
+      const str = formatTableDisplayValue(val).trim();
+      if (str) values.push(str);
+    }
+  }
+  return values;
+};
 
 export const getTableSummary = (markdown: string | null | undefined): {
   structuredTable: boolean;

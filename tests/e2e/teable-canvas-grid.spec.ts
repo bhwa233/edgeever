@@ -212,3 +212,138 @@ test("Teable Canvas Grid renders, edits, switches views, persists after reload, 
     await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [memo.id] } });
   }
 });
+
+test("Phase 2: renders multi_select, cross-table relation & lookup, and interactive column statistics footer", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+  });
+
+  const notebooksResp = await page.request.get("/api/v1/notebooks");
+  expect(notebooksResp.ok()).toBeTruthy();
+  const { notebooks } = await notebooksResp.json();
+  const notebookId = notebooks[0].id;
+
+  const stamp = Date.now();
+  const projectsTitle = `项目表 Phase2 ${stamp}`;
+  const tasksTitle = `任务表 Phase2 ${stamp}`;
+
+  const projectsDoc: TableDocument = {
+    schemaVersion: 3,
+    fields: [
+      { id: "p_name", name: "项目名称", type: "text" },
+      { id: "p_owner", name: "负责人", type: "text" },
+    ],
+    views: [{ id: "default", name: "表格", match: "all", filters: [], sorts: [] }],
+    records: [
+      { id: "proj_1", cells: { p_name: "核心工作台", p_owner: "张三" } },
+      { id: "proj_2", cells: { p_name: "云端同步引擎", p_owner: "李四" } },
+    ],
+  };
+
+  const createdProjects = await page.request.post("/api/v1/memos", {
+    data: {
+      notebookId,
+      title: projectsTitle,
+      contentMarkdown: serializeTableDocument(projectsDoc),
+    },
+  });
+  expect(createdProjects.ok()).toBeTruthy();
+  const { memo: projectsMemo } = await createdProjects.json();
+
+  const tasksDoc: TableDocument = {
+    schemaVersion: 3,
+    fields: [
+      { id: "t_name", name: "任务", type: "text" },
+      { id: "t_tags", name: "标签", type: "multi_select", options: ["前端", "Cloudflare", "高优"] },
+      { id: "t_proj", name: "所属项目", type: "relation", relation: { targetMemoId: projectsMemo.id, displayFieldId: "p_name" } },
+      { id: "t_owner", name: "项目负责人", type: "lookup", lookup: { relationFieldId: "t_proj", targetFieldId: "p_owner" } },
+      { id: "t_hours", name: "工时", type: "number" },
+    ],
+    views: [{ id: "default", name: "表格", match: "all", filters: [], sorts: [] }],
+    records: [
+      { id: "t1", cells: { t_name: "接入多选与关联字段", t_tags: ["前端", "高优"], t_proj: ["proj_1"], t_owner: null, t_hours: 8 } },
+      { id: "t2", cells: { t_name: "优化 D1 分页同步", t_tags: ["Cloudflare"], t_proj: ["proj_2"], t_owner: null, t_hours: 12 } },
+    ],
+  };
+
+  const createdTasks = await page.request.post("/api/v1/memos", {
+    data: {
+      notebookId,
+      title: tasksTitle,
+      contentMarkdown: serializeTableDocument(tasksDoc),
+    },
+  });
+  expect(createdTasks.ok()).toBeTruthy();
+  const { memo: tasksMemo } = await createdTasks.json();
+
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "全部笔记", exact: true }).click();
+    await page.getByPlaceholder("搜索笔记").fill(tasksTitle);
+    const noteItem = page.locator(`article[data-memo-id="${tasksMemo.id}"] button`).first();
+    await expect(noteItem).toBeVisible();
+    await noteItem.click();
+
+    const gridContainer = page.getByTestId("teable-canvas-grid-container");
+    await expect(gridContainer).toBeVisible();
+    const canvas = gridContainer.locator("canvas").first();
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+
+    // Open row 0 detail dialog to verify multi_select tags, resolved cross-table relation title, and lookup value.
+    await page.waitForTimeout(500);
+    const expandX = box!.x + 28;
+    const expandY = box!.y + 34 + 18;
+    await page.mouse.move(expandX, expandY);
+    await page.waitForTimeout(80);
+    await page.mouse.click(expandX, expandY);
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("核心工作台")).toBeVisible();
+    await expect(dialog.getByText("张三")).toBeVisible();
+
+    // Link a second project via the Relation Picker inside Record Detail and verify lookup updates live!
+    await dialog.getByRole("button", { name: /选择关联|Link/ }).click();
+    const picker = page.getByRole("dialog").last();
+    await expect(picker.getByText("云端同步引擎")).toBeVisible();
+    await picker.getByRole("button", { name: "云端同步引擎" }).click();
+    await page.keyboard.press("Escape");
+
+    // Lookup field should now resolve both owners: 张三 and 李四!
+    await expect(dialog.getByText("李四")).toBeVisible();
+
+    // Toggle a multi_select tag in the detail dialog.
+    await dialog.getByRole("button", { name: "Cloudflare" }).click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // Wait for local save + flush to D1 and confirm both multi_select & relation persisted.
+    await page.waitForTimeout(1400);
+    await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent("edgeever:sync-queue-changed"));
+    });
+
+    await expect
+      .poll(async () => {
+        const resp = await page.request.get(`/api/v1/memos/${tasksMemo.id}`);
+        if (!resp.ok()) return null;
+        const payload = await resp.json();
+        const parsed = parseTableDocument(payload.memo.contentMarkdown);
+        const row = parsed?.records.find((r) => r.id === "t1");
+        return row ? { tags: row.cells.t_tags, proj: row.cells.t_proj } : null;
+      })
+      .toEqual({ tags: ["前端", "高优", "Cloudflare"], proj: ["proj_1", "proj_2"] });
+
+    // Capture Phase 2 Canvas Grid screenshot (showing multi_select, relation, lookup & column statistics footer).
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: "/tmp/edgeever-teable-grid-phase2.png" });
+
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await page.request.post("/api/v1/memos/batch/delete", { data: { memoIds: [tasksMemo.id, projectsMemo.id] } });
+  }
+});

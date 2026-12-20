@@ -826,6 +826,9 @@ export const es = {
       "date": "Fecha",
       "select": "Selección",
       "url": "Enlace",
+      "multi_select": "Selección múltiple",
+      "relation": "Relación",
+      "lookup": "Búsqueda",
       "attachment": "Archivo adjunto"
     },
     "operators": {

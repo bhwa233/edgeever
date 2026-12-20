@@ -668,6 +668,9 @@ export const enUS = {
       date: "Date",
       select: "Select",
       url: "Link",
+      multi_select: "Multi-select",
+      relation: "Relation",
+      lookup: "Lookup",
       attachment: "Attachment",
     },
     operators: {

@@ -687,6 +687,9 @@ export const ru = {
       date: "Дата",
       select: "Список",
       url: "Ссылка",
+      multi_select: "Мультивыбор",
+      relation: "Связь",
+      lookup: "Подстановка",
       attachment: "Вложение",
     },
     operators: {

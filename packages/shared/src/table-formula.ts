@@ -61,7 +61,9 @@ export function checkCalculationTypes(fields: TableField[], computed: Record<str
   let location = "";
   function fieldKind(id: string): Kind {
     const field = byId.get(id);
-    if (!field || field.type === "attachment") throw new Error(`${location}: ${field?.name ?? id}`);
+    if (!field || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup") {
+      throw new Error(`${location}: ${field?.name ?? id}`);
+    }
     if (field.type === "checkbox") return "boolean";
     if (field.type === "number" || field.type === "date" || field.type === "datetime") return field.type;
     return "string";
@@ -217,7 +219,9 @@ export function applyTableRules(fields: TableField[], rules: TableRule[], comput
         continue;
       }
       const field = fields.find(item => item.id === action.field);
-      if (!field || Object.hasOwn(computed, field.id) || field.type === "attachment") throw new Error(`Invalid target: ${action.field}`);
+      if (!field || Object.hasOwn(computed, field.id) || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup") {
+        throw new Error(`Invalid target: ${action.field}`);
+      }
       const expected = field.type === "checkbox" ? "boolean" : field.type === "number" ? "number" : "string";
       if (value !== null && value !== "" && ((field.type === "datetime" && !isTableTimestamp(value)) || (field.type === "date" && !isCalendarDate(value)))) {
         throw new Error(`Invalid ${field.type} value for ${field.name}`);

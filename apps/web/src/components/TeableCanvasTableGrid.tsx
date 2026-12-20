@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Columns3, ExternalLink, EyeOff, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Columns3, ExternalLink, EyeOff, Link2, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addTableField,
@@ -7,8 +7,11 @@ import {
   calculationFields,
   createTableId,
   getTableViews,
+  getTargetRecordLabel,
+  isTableAttachment,
   removeTableField,
   removeTableRecord,
+  resolveLookupCellValues,
   TABLE_FIELD_LIMIT,
   TABLE_FIELD_TYPES,
   TABLE_RECORD_LIMIT,
@@ -52,6 +55,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { toDesktopResourceUrl } from "@/lib/desktop-resources";
 import { resolveSafeTableUrl } from "@/lib/table-url";
 import {
+  availableStatisticsForField,
+  buildColumnStatistics,
   buildSelectChoices,
   buildTeableGridTheme,
   buildTsvFromSelection,
@@ -64,7 +69,9 @@ import {
   reorderVisibleColumns,
   resolveOrderedColumns,
   resolveSelectionBounds,
+  statisticLabel,
   writeTableColumnLayout,
+  type ColumnStatisticKind,
   type TableColumnLayout,
 } from "@/lib/teable-grid-adapter";
 
@@ -75,7 +82,10 @@ const parseOptionText = (value: string) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
-const attachmentItems = (value: TableCellValue): TableAttachment[] => (Array.isArray(value) ? value : []);
+const attachmentItems = (value: TableCellValue): TableAttachment[] =>
+  Array.isArray(value) ? value.filter(isTableAttachment) : [];
+const stringItems = (value: TableCellValue): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
 const isImageAttachment = (item: TableAttachment) => item.mimeType.toLowerCase().startsWith("image/");
 
 const FIELD_SVG_PATHS: Record<TableFieldType, string> = {
@@ -85,8 +95,11 @@ const FIELD_SVG_PATHS: Record<TableFieldType, string> = {
   date: '<rect x="3" y="4" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 2v4M8 2v4M3 10h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   datetime: '<rect x="3" y="4" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v3l2 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   select: '<circle cx="8" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 12h7M4 6h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  multi_select: '<path d="M4 6h7M4 12h16M4 18h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="2" fill="currentColor"/><circle cx="19" cy="18" r="2" fill="currentColor"/>',
   url: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   attachment: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  relation: '<path d="M7 17L17 7M9 7h8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  lookup: '<circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 
 const FIELD_SPRITE_ICONS: ISpriteMap = Object.fromEntries(
@@ -176,6 +189,11 @@ const DateCellEditor = forwardRef<IEditorRef, DateCellEditorProps>(
 );
 DateCellEditor.displayName = "DateCellEditor";
 
+export type WorkspaceTableOption = {
+  id: string;
+  title: string;
+};
+
 export type TeableCanvasTableGridProps = {
   storageKey: string;
   document: TableDocument;
@@ -183,6 +201,9 @@ export type TeableCanvasTableGridProps = {
   sorts: TableViewSort[];
   readOnly: boolean;
   filtered: boolean;
+  availableTables?: WorkspaceTableOption[];
+  targetTablesByMemoId?: ReadonlyMap<string, TableDocument>;
+  onEnsureTargetTable?: (memoId: string) => void;
   onSort?: (sorts: TableViewSort[]) => void;
   onUndo?: () => void;
   onChangeDocument: (next: TableDocument) => void;
@@ -196,6 +217,11 @@ type ColumnMenuState = {
   bounds: IRectangle;
 };
 
+type StatisticMenuState = {
+  fieldId: string;
+  bounds: IRectangle;
+};
+
 export function TeableCanvasTableGrid({
   storageKey,
   document,
@@ -203,6 +229,9 @@ export function TeableCanvasTableGrid({
   sorts,
   readOnly,
   filtered,
+  availableTables = [],
+  targetTablesByMemoId = new Map<string, TableDocument>(),
+  onEnsureTargetTable,
   onSort,
   onUndo,
   onChangeDocument,
@@ -210,21 +239,26 @@ export function TeableCanvasTableGrid({
   onEditTable,
   renderAttachmentManager,
 }: TeableCanvasTableGridProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isChinese = (i18n.language || "").toLowerCase().startsWith("zh");
   const isDark = useDocumentDarkMode();
   const gridRef = useRef<IGridRef>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [layout, setLayout] = useState<TableColumnLayout>(() => readTableColumnLayout(storageKey));
   const [columnMenu, setColumnMenu] = useState<ColumnMenuState | null>(null);
+  const [statisticMenu, setStatisticMenu] = useState<StatisticMenuState | null>(null);
   const [menuFieldName, setMenuFieldName] = useState("");
   const [menuFieldOptions, setMenuFieldOptions] = useState("");
   const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
   const [attachmentModal, setAttachmentModal] = useState<{ recordId: string; fieldId: string } | null>(null);
+  const [relationModal, setRelationModal] = useState<{ recordId: string; fieldId: string } | null>(null);
+  const [relationSearch, setRelationSearch] = useState("");
 
   useEffect(() => {
     setLayout(readTableColumnLayout(storageKey));
     setColumnMenu(null);
+    setStatisticMenu(null);
   }, [storageKey]);
 
   const saveLayout = useCallback(
@@ -253,17 +287,43 @@ export function TeableCanvasTableGrid({
       visibleFields.map((field, index) => {
         const direction = sortByField.get(field.id);
         const suffix = direction === "asc" ? " ↑" : direction === "desc" ? " ↓" : "";
+        const computedPrefix = computedFieldIds.has(field.id) ? "ƒ " : "";
         return {
           id: field.id,
-          name: `${field.name}${suffix}`,
+          name: `${computedPrefix}${field.name}${suffix}`,
           icon: `field-${field.type}`,
           width: layout.widths[field.id] ?? defaultWidthForField(field),
           hasMenu: !readOnly,
-          readonly: readOnly || computedFieldIds.has(field.id),
+          readonly: readOnly || computedFieldIds.has(field.id) || field.type === "lookup",
           isPrimary: index === 0,
         };
       }),
     [visibleFields, sortByField, layout.widths, readOnly, computedFieldIds],
+  );
+
+  const getLookupValues = useCallback(
+    (field: TableField, record: TableRecord) =>
+      resolveLookupCellValues(document, record, field, targetTablesByMemoId),
+    [document, targetTablesByMemoId],
+  );
+
+  const columnStatistics = useMemo(
+    () => buildColumnStatistics(visibleFields, records, layout.statistics, isChinese, getLookupValues),
+    [visibleFields, records, layout.statistics, isChinese, getLookupValues],
+  );
+
+  const resolveRelationLabels = useCallback(
+    (field: TableField, ids: string[]): string[] => {
+      const targetMemoId = field.relation?.targetMemoId;
+      const targetDoc = targetMemoId ? targetTablesByMemoId.get(targetMemoId) : undefined;
+      if (!targetDoc) return ids;
+      const byId = new Map(targetDoc.records.map((row) => [row.id, row]));
+      return ids.map((id) => {
+        const row = byId.get(id);
+        return row ? getTargetRecordLabel(targetDoc, row, field.relation?.displayFieldId) : id;
+      });
+    },
+    [targetTablesByMemoId],
   );
 
   const freezeColumnCount = useMemo(() => {
@@ -318,6 +378,64 @@ export function TeableCanvasTableGrid({
             choiceSorted,
             isMultiple: false,
             readonly: cellReadOnly,
+          };
+        }
+        case "multi_select": {
+          const selected = stringItems(value);
+          const { choiceMap, choiceSorted } = buildSelectChoices(field.options, selected, isDark);
+          return {
+            type: CellType.Select,
+            data: selected,
+            displayData: selected,
+            choiceMap,
+            choiceSorted,
+            isMultiple: true,
+            readonly: cellReadOnly,
+          };
+        }
+        case "relation": {
+          const ids = stringItems(value);
+          const labels = resolveRelationLabels(field, ids);
+          const choiceMap = Object.fromEntries(
+            labels.map((label) => [
+              label,
+              {
+                id: label,
+                name: label,
+                backgroundColor: isDark ? "#1e3a5f" : "#e0e7ff",
+                color: isDark ? "#c7d2fe" : "#3730a3",
+              },
+            ]),
+          );
+          return {
+            type: CellType.Select,
+            data: labels,
+            displayData: labels,
+            choiceMap,
+            isMultiple: true,
+            readonly: true,
+          };
+        }
+        case "lookup": {
+          const values = getLookupValues(field, record);
+          const choiceMap = Object.fromEntries(
+            values.map((label) => [
+              label,
+              {
+                id: label,
+                name: label,
+                backgroundColor: isDark ? "#27272a" : "#f1f5f9",
+                color: isDark ? "#e4e4e7" : "#334155",
+              },
+            ]),
+          );
+          return {
+            type: CellType.Select,
+            data: values,
+            displayData: values,
+            choiceMap,
+            isMultiple: true,
+            readonly: true,
           };
         }
         case "url": {
@@ -396,7 +514,7 @@ export function TeableCanvasTableGrid({
         }
       }
     },
-    [visibleFields, records, readOnly, computedFieldIds, isDark],
+    [visibleFields, records, readOnly, computedFieldIds, isDark, resolveRelationLabels, getLookupValues],
   );
 
   const handleCellEdited = useCallback(
@@ -405,7 +523,7 @@ export function TeableCanvasTableGrid({
       const [colIndex, rowIndex] = cell;
       const field = visibleFields[colIndex];
       const record = records[rowIndex];
-      if (!field || !record || computedFieldIds.has(field.id) || field.type === "attachment") return;
+      if (!field || !record || computedFieldIds.has(field.id) || field.type === "attachment" || field.type === "relation" || field.type === "lookup") return;
       const parsed = parseCellEditValue(field, newValue);
       onEditTable((table) => updateTableCell(table, record.id, field.id, parsed));
     },
@@ -420,9 +538,13 @@ export function TeableCanvasTableGrid({
       if (!field || !record) return;
       if (field.type === "attachment") {
         setAttachmentModal({ recordId: record.id, fieldId: field.id });
+      } else if (field.type === "relation" && !readOnly) {
+        if (field.relation?.targetMemoId) onEnsureTargetTable?.(field.relation.targetMemoId);
+        setRelationSearch("");
+        setRelationModal({ recordId: record.id, fieldId: field.id });
       }
     },
-    [visibleFields, records],
+    [visibleFields, records, readOnly, onEnsureTargetTable],
   );
 
   const handleCopy = useCallback(
@@ -581,11 +703,22 @@ export function TeableCanvasTableGrid({
       if (readOnly) return;
       const field = visibleFields[colIndex];
       if (!field) return;
+      setStatisticMenu(null);
       setMenuFieldName(field.name);
       setMenuFieldOptions(optionText(field));
       setColumnMenu({ fieldId: field.id, bounds });
     },
     [readOnly, visibleFields],
+  );
+
+  const handleColumnStatisticClick = useCallback(
+    (colIndex: number, bounds: IRectangle) => {
+      const field = visibleFields[colIndex];
+      if (!field) return;
+      setColumnMenu(null);
+      setStatisticMenu({ fieldId: field.id, bounds });
+    },
+    [visibleFields],
   );
 
   const handleRowAppend = useCallback(() => {
@@ -641,12 +774,23 @@ export function TeableCanvasTableGrid({
   const expandedRecord = expandedRecordId ? records.find((row) => row.id === expandedRecordId) ?? document.records.find((row) => row.id === expandedRecordId) ?? null : null;
   const attachmentField = attachmentModal ? document.fields.find((f) => f.id === attachmentModal.fieldId) ?? null : null;
   const attachmentRecord = attachmentModal ? document.records.find((r) => r.id === attachmentModal.recordId) ?? null : null;
+  const relationField = relationModal ? document.fields.find((f) => f.id === relationModal.fieldId) ?? null : null;
+  const relationRecord = relationModal ? document.records.find((r) => r.id === relationModal.recordId) ?? null : null;
+  const relationTargetDoc = relationField?.relation?.targetMemoId ? targetTablesByMemoId.get(relationField.relation.targetMemoId) ?? null : null;
+  const statisticField = statisticMenu ? document.fields.find((f) => f.id === statisticMenu.fieldId) ?? null : null;
+  const relationFieldsInDoc = useMemo(() => document.fields.filter((field) => field.type === "relation"), [document.fields]);
 
   const menuLeft = useMemo(() => {
     if (!columnMenu) return 8;
     const containerWidth = containerRef.current?.clientWidth ?? 900;
     return Math.max(8, Math.min(columnMenu.bounds.x, containerWidth - 272));
   }, [columnMenu]);
+
+  const statMenuLeft = useMemo(() => {
+    if (!statisticMenu) return 8;
+    const containerWidth = containerRef.current?.clientWidth ?? 900;
+    return Math.max(8, Math.min(statisticMenu.bounds.x, containerWidth - 200));
+  }, [statisticMenu]);
 
   return (
     <div
@@ -703,6 +847,7 @@ export function TeableCanvasTableGrid({
           style={{ width: "100%", height: "100%" }}
           theme={theme}
           columns={gridColumns}
+          columnStatistics={columnStatistics}
           rowCount={records.length}
           rowHeight={36}
           columnHeaderHeight={34}
@@ -726,6 +871,7 @@ export function TeableCanvasTableGrid({
           onColumnFreeze={handleColumnFreeze}
           onColumnHeaderClick={handleColumnHeaderClick}
           onColumnHeaderMenuClick={readOnly ? undefined : handleColumnHeaderMenuClick}
+          onColumnStatisticClick={handleColumnStatisticClick}
           onRowAppend={readOnly || document.records.length >= TABLE_RECORD_LIMIT ? undefined : handleRowAppend}
           onColumnAppend={readOnly || document.fields.length >= TABLE_FIELD_LIMIT ? undefined : handleColumnAppend}
           onRowExpand={handleRowExpand}
@@ -789,7 +935,7 @@ export function TeableCanvasTableGrid({
                 </TableSelect>
               </label>
 
-              {activeMenuField.type === "select" ? (
+              {activeMenuField.type === "select" || activeMenuField.type === "multi_select" ? (
                 <label className="block space-y-1 text-xs text-muted-foreground">
                   <span>{t("structuredTable.selectOptions")}</span>
                   <Input
@@ -806,6 +952,116 @@ export function TeableCanvasTableGrid({
                     }}
                   />
                 </label>
+              ) : null}
+
+              {activeMenuField.type === "relation" ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-xs text-muted-foreground">
+                    <span>{isChinese ? "关联数据表" : "Target table"}</span>
+                    <TableSelect
+                      className="h-8 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                      value={activeMenuField.relation?.targetMemoId ?? ""}
+                      onValueChange={(targetMemoId) => {
+                        if (!targetMemoId) return;
+                        onEnsureTargetTable?.(targetMemoId);
+                        applyFieldMutation(updateTableField(document, activeMenuField.id, { relation: { targetMemoId } }));
+                      }}
+                    >
+                      <TableOption value="">{isChinese ? "选择数据表..." : "Select a table..."}</TableOption>
+                      {availableTables.map((tbl) => (
+                        <TableOption key={tbl.id} value={tbl.id}>
+                          {tbl.title}
+                        </TableOption>
+                      ))}
+                    </TableSelect>
+                  </label>
+                  {activeMenuField.relation?.targetMemoId && targetTablesByMemoId.get(activeMenuField.relation.targetMemoId) ? (
+                    <label className="block space-y-1 text-xs text-muted-foreground">
+                      <span>{isChinese ? "展示字段" : "Display field"}</span>
+                      <TableSelect
+                        className="h-8 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                        value={activeMenuField.relation.displayFieldId ?? ""}
+                        onValueChange={(displayFieldId) => {
+                          applyFieldMutation(
+                            updateTableField(document, activeMenuField.id, {
+                              relation: {
+                                targetMemoId: activeMenuField.relation!.targetMemoId,
+                                ...(displayFieldId ? { displayFieldId } : {}),
+                              },
+                            }),
+                          );
+                        }}
+                      >
+                        <TableOption value="">{isChinese ? "默认首列" : "Default primary field"}</TableOption>
+                        {targetTablesByMemoId.get(activeMenuField.relation.targetMemoId)!.fields.map((f) => (
+                          <TableOption key={f.id} value={f.id}>
+                            {f.name}
+                          </TableOption>
+                        ))}
+                      </TableSelect>
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {activeMenuField.type === "lookup" ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-xs text-muted-foreground">
+                    <span>{isChinese ? "关联字段" : "Relation field"}</span>
+                    <TableSelect
+                      className="h-8 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                      value={activeMenuField.lookup?.relationFieldId ?? ""}
+                      onValueChange={(relationFieldId) => {
+                        const rel = relationFieldsInDoc.find((f) => f.id === relationFieldId);
+                        const targetMemoId = rel?.relation?.targetMemoId;
+                        if (targetMemoId) onEnsureTargetTable?.(targetMemoId);
+                        const targetDoc = targetMemoId ? targetTablesByMemoId.get(targetMemoId) : undefined;
+                        const firstTargetField = targetDoc?.fields[0]?.id ?? "";
+                        if (relationFieldId && firstTargetField) {
+                          applyFieldMutation(
+                            updateTableField(document, activeMenuField.id, {
+                              lookup: { relationFieldId, targetFieldId: firstTargetField },
+                            }),
+                          );
+                        }
+                      }}
+                    >
+                      <TableOption value="">{isChinese ? "选择关联字段..." : "Select relation field..."}</TableOption>
+                      {relationFieldsInDoc.map((rel) => (
+                        <TableOption key={rel.id} value={rel.id}>
+                          {rel.name}
+                        </TableOption>
+                      ))}
+                    </TableSelect>
+                  </label>
+                  {activeMenuField.lookup?.relationFieldId ? (() => {
+                    const rel = relationFieldsInDoc.find((f) => f.id === activeMenuField.lookup?.relationFieldId);
+                    const targetDoc = rel?.relation?.targetMemoId ? targetTablesByMemoId.get(rel.relation.targetMemoId) : undefined;
+                    if (!targetDoc) return null;
+                    return (
+                      <label className="block space-y-1 text-xs text-muted-foreground">
+                        <span>{isChinese ? "引用字段" : "Target field"}</span>
+                        <TableSelect
+                          className="h-8 w-full rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                          value={activeMenuField.lookup.targetFieldId}
+                          onValueChange={(targetFieldId) => {
+                            applyFieldMutation(
+                              updateTableField(document, activeMenuField.id, {
+                                lookup: { relationFieldId: activeMenuField.lookup!.relationFieldId, targetFieldId },
+                              }),
+                            );
+                          }}
+                        >
+                          {targetDoc.fields.map((f) => (
+                            <TableOption key={f.id} value={f.id}>
+                              {f.name}
+                            </TableOption>
+                          ))}
+                        </TableSelect>
+                      </label>
+                    );
+                  })() : null}
+                </div>
               ) : null}
 
               <div className="space-y-1 border-t border-border pt-2">
@@ -899,7 +1155,110 @@ export function TeableCanvasTableGrid({
             </div>
           </>
         ) : null}
+
+        {statisticMenu && statisticField ? (
+          <>
+            <div className="fixed inset-0 z-40" onMouseDown={() => setStatisticMenu(null)} />
+            <div
+              role="menu"
+              aria-label={isChinese ? "列汇总统计" : "Column summary"}
+              className="absolute bottom-10 z-50 w-44 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+              style={{ left: statMenuLeft }}
+            >
+              {availableStatisticsForField(statisticField.type).map((kind) => {
+                const activeKind: ColumnStatisticKind =
+                  layout.statistics?.[statisticField.id] ??
+                  (visibleFields[0]?.id === statisticField.id ? "count" : "none");
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={activeKind === kind}
+                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+                    onClick={() => {
+                      saveLayout({
+                        ...layout,
+                        statistics: { ...layout.statistics, [statisticField.id]: kind },
+                      });
+                      setStatisticMenu(null);
+                    }}
+                  >
+                    <span>{statisticLabel(kind, isChinese)}</span>
+                    {activeKind === kind ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : null}
       </div>
+
+      {/* Relation Record Picker Dialog */}
+      <Dialog
+        open={Boolean(relationModal && relationField && relationRecord)}
+        onOpenChange={(open) => {
+          if (!open) setRelationModal(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-1.5">
+              <Link2 className="h-4 w-4" />
+              {relationField?.name ?? (isChinese ? "关联记录" : "Link records")}
+            </DialogTitle>
+          </DialogHeader>
+          {relationField && relationRecord ? (
+            !relationField.relation?.targetMemoId ? (
+              <p className="text-sm text-muted-foreground">
+                {isChinese ? "请先在列头菜单中选择要关联的数据表。" : "Choose a target table in the column header menu first."}
+              </p>
+            ) : !relationTargetDoc ? (
+              <p className="text-sm text-muted-foreground">
+                {isChinese ? "正在加载关联表数据..." : "Loading target table..."}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <Input
+                  value={relationSearch}
+                  placeholder={isChinese ? "搜索关联记录..." : "Search records..."}
+                  onChange={(event) => setRelationSearch(event.target.value)}
+                />
+                <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+                  {relationTargetDoc.records
+                    .map((row) => ({
+                      id: row.id,
+                      label: getTargetRecordLabel(relationTargetDoc, row, relationField.relation?.displayFieldId),
+                    }))
+                    .filter((item) => !relationSearch.trim() || item.label.toLowerCase().includes(relationSearch.trim().toLowerCase()))
+                    .map((item) => {
+                      const currentIds = stringItems(relationRecord.cells[relationField.id] ?? null);
+                      const selected = currentIds.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-sm transition-colors ${
+                            selected ? "border-primary bg-primary/10 text-foreground" : "border-border/70 hover:bg-muted/60"
+                          }`}
+                          onClick={() => {
+                            const nextIds = selected
+                              ? currentIds.filter((id) => id !== item.id)
+                              : [...currentIds, item.id];
+                            onEditTable((table) => updateTableCell(table, relationRecord.id, relationField.id, nextIds));
+                          }}
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {selected ? <Check className="h-4 w-4 shrink-0 text-primary" /> : <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       {/* Attachment Manager Dialog */}
       <Dialog
@@ -981,6 +1340,81 @@ export function TeableCanvasTableGrid({
                           </TableOption>
                         ))}
                       </TableSelect>
+                    ) : field.type === "multi_select" ? (
+                      <div className="flex flex-wrap gap-1.5 py-1">
+                        {(() => {
+                          const selected = stringItems(value);
+                          const allChoices = [...new Set([...(field.options ?? []), ...selected])];
+                          const { choiceMap } = buildSelectChoices(field.options, selected, isDark);
+                          return allChoices.map((option) => {
+                            const active = selected.includes(option);
+                            const style = choiceMap[option];
+                            return (
+                              <button
+                                key={option}
+                                type="button"
+                                disabled={fieldReadOnly}
+                                onClick={() => {
+                                  const next = active ? selected.filter((item) => item !== option) : [...selected, option];
+                                  onEditTable((table) => updateTableCell(table, expandedRecord.id, field.id, next));
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium transition-opacity ${
+                                  active ? "ring-1 ring-primary" : "opacity-55 hover:opacity-85"
+                                }`}
+                                style={{
+                                  backgroundColor: style?.backgroundColor,
+                                  color: style?.color,
+                                }}
+                              >
+                                {active ? <Check className="h-3 w-3" /> : null}
+                                {option}
+                              </button>
+                            );
+                          });
+                        })()}
+                      </div>
+                    ) : field.type === "relation" ? (
+                      <div className="flex flex-wrap items-center gap-1.5 py-1">
+                        {resolveRelationLabels(field, stringItems(value)).map((label, idx) => (
+                          <span
+                            key={`${label}-${idx}`}
+                            className="inline-flex items-center rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
+                          >
+                            {label}
+                          </span>
+                        ))}
+                        {!fieldReadOnly ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-6 px-2 text-xs"
+                            onClick={() => {
+                              if (field.relation?.targetMemoId) onEnsureTargetTable?.(field.relation.targetMemoId);
+                              setRelationSearch("");
+                              setRelationModal({ recordId: expandedRecord.id, fieldId: field.id });
+                            }}
+                          >
+                            <Plus className="mr-1 h-3 w-3" />
+                            {isChinese ? "选择关联" : "Link"}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : field.type === "lookup" ? (
+                      <div className="flex flex-wrap gap-1.5 py-1">
+                        {getLookupValues(field, expandedRecord).length > 0 ? (
+                          getLookupValues(field, expandedRecord).map((val, idx) => (
+                            <span
+                              key={`${val}-${idx}`}
+                              className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                            >
+                              {val}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </div>
                     ) : field.type === "date" ? (
                       <DatePicker
                         label={field.name}

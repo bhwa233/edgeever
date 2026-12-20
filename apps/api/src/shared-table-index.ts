@@ -70,7 +70,7 @@ export function indexStatements(
     const sort = view.sorts[0];
     if (!sort || sort.legacy) continue;
     const field = header.fields.find((f) => f.id === sort.fieldId);
-    if (!field || field.type === "attachment") continue;
+    if (!field || field.type === "attachment" || field.type === "multi_select" || field.type === "relation" || field.type === "lookup") continue;
     const expression = sortExpression(field, sort.direction);
     if (
       next.some(

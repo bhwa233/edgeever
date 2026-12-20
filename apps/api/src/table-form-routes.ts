@@ -93,7 +93,7 @@ const publicFields = (form: TableFormRow, document: Pick<TableDocument, "fields"
       type: field.type,
       required: setting.required,
     };
-    if (field.type === "select") view.options = field.options ?? [];
+    if (field.type === "select" || field.type === "multi_select") view.options = field.options ?? [];
     return [view];
   });
 };

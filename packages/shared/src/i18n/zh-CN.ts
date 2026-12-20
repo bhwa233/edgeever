@@ -622,7 +622,7 @@ export const zhCN = {
     listCounts: "{{records}} 条记录 · {{fields}} 个字段",
     newField: "字段 {{index}}",
     fieldLimit: "最多 40 个字段",
-    recordLimit: "最多 2000 条记录",
+    recordLimit: "最多 10000 条记录",
     unreadable: "这份多维表格无法读取",
     saveError: "表格保存失败",
     editSessionError: "暂时无法建立安全编辑会话，请稍后重试。",
@@ -687,6 +687,9 @@ export const zhCN = {
       date: "日期",
       select: "单选",
       url: "链接",
+      multi_select: "多选",
+      relation: "关联表",
+      lookup: "关联引用",
       attachment: "附件",
     },
     operators: {

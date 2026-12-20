@@ -19,6 +19,7 @@ import {
   markdownToDoc,
   parseTableDocument,
   getTableViews,
+  isTableAttachment,
   saveTableViews,
   listTableAttachmentResourceIds,
   TABLE_ATTACHMENT_LIMIT,
@@ -93,7 +94,8 @@ const readTableViewSelection = (id: string) => {
   try { return window.localStorage.getItem(viewSelectionKey(id)); } catch { return null; }
 };
 
-const attachmentItems = (value: TableCellValue): TableAttachment[] => Array.isArray(value) ? value : [];
+const attachmentItems = (value: TableCellValue): TableAttachment[] =>
+  Array.isArray(value) ? value.filter(isTableAttachment) : [];
 
 const isImageAttachment = (item: TableAttachment) => item.mimeType.toLowerCase().startsWith("image/");
 
@@ -369,6 +371,63 @@ export const TableEditorPane = ({
     refetchOnWindowFocus: false,
   });
   const formAccepting = formQuery.data?.form?.enabled === true;
+  const workspaceTablesQuery = useQuery({
+    queryKey: ["workspace-structured-tables", scope],
+    queryFn: async () => {
+      const response = await repository.listMemos({ limit: 200 });
+      return response.memos
+        .filter((item) => item.structuredTable)
+        .map((item) => ({ id: item.id, title: item.title?.trim() || t("structuredTable.name") }));
+    },
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+  const availableTables = useMemo(() => {
+    const items = workspaceTablesQuery.data ?? [];
+    if (items.some((item) => item.id === memo.id)) return items;
+    return [{ id: memo.id, title: title.trim() || t("structuredTable.name") }, ...items];
+  }, [workspaceTablesQuery.data, memo.id, title, t]);
+
+  const [loadedTargetTables, setLoadedTargetTables] = useState<Map<string, TableDocument>>(() => new Map());
+  const loadingTargetIdsRef = useRef(new Set<string>());
+  const ensureTargetTable = useCallback(
+    (targetMemoId: string) => {
+      if (!targetMemoId || targetMemoId === memo.id) return;
+      if (loadedTargetTables.has(targetMemoId) || loadingTargetIdsRef.current.has(targetMemoId)) return;
+      loadingTargetIdsRef.current.add(targetMemoId);
+      void repository
+        .getMemo(targetMemoId)
+        .then(({ memo: targetMemo }) => {
+          const parsedTarget = parseTableDocument(targetMemo.contentMarkdown);
+          if (!parsedTarget) return;
+          setLoadedTargetTables((current) => {
+            const next = new Map(current);
+            next.set(targetMemoId, parsedTarget);
+            return next;
+          });
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          loadingTargetIdsRef.current.delete(targetMemoId);
+        });
+    },
+    [loadedTargetTables, memo.id, repository],
+  );
+
+  useEffect(() => {
+    if (!document) return;
+    for (const field of document.fields) {
+      if (field.type === "relation" && field.relation?.targetMemoId) {
+        ensureTargetTable(field.relation.targetMemoId);
+      }
+    }
+  }, [document, ensureTargetTable]);
+
+  const targetTablesByMemoId = useMemo(() => {
+    const next = new Map(loadedTargetTables);
+    if (document) next.set(memo.id, document);
+    return next;
+  }, [loadedTargetTables, document, memo.id]);
   const memoRef = useRef(memo);
   const acknowledgedMemoRef = useRef<MemoDetail | null>(null);
   const titleRef = useRef(title);
@@ -862,6 +921,9 @@ export const TableEditorPane = ({
             sorts={activeView.sorts}
             readOnly={readOnly}
             filtered={filtered}
+            availableTables={availableTables}
+            targetTablesByMemoId={targetTablesByMemoId}
+            onEnsureTargetTable={ensureTargetTable}
             onSort={readOnly ? undefined : sorts => {
               const next = views.map(view => view.id === activeView.id ? { ...view, sorts } : view);
               void commitDefinition(saveTableViews(document, next), activeView.id).catch(error => setEditError(String(error)));

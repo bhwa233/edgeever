@@ -622,7 +622,7 @@ export const zhTW = {
     listCounts: "{{records}} 條記錄 · {{fields}} 個欄位",
     newField: "欄位 {{index}}",
     fieldLimit: "最多 40 個欄位",
-    recordLimit: "最多 2000 條記錄",
+    recordLimit: "最多 10000 條記錄",
     unreadable: "這份多維表格無法讀取",
     saveError: "表格儲存失敗",
     editSessionError: "暫時無法建立安全編輯會話，請稍後重試。",
@@ -687,6 +687,9 @@ export const zhTW = {
       date: "日期",
       select: "單選",
       url: "連結",
+      multi_select: "多選",
+      relation: "關聯表",
+      lookup: "關聯引用",
       attachment: "附件",
     },
     operators: {

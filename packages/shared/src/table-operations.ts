@@ -56,6 +56,26 @@ export const validateTableCells = async (
       normalized[fieldId] = attachments;
       continue;
     }
+    if (field.type === "multi_select") {
+      if (!Array.isArray(cell) || cell.some((item) => typeof item !== "string")) {
+        throw new StructuredNoteError("invalid_params", `${fieldId} requires an array of strings`, 400);
+      }
+      if (field.options?.length && cell.some((item) => !field.options?.includes(item))) {
+        throw new StructuredNoteError("invalid_params", `${fieldId} requires existing options`, 400);
+      }
+      normalized[fieldId] = cell;
+      continue;
+    }
+    if (field.type === "relation") {
+      if (!Array.isArray(cell) || cell.some((item) => typeof item !== "string")) {
+        throw new StructuredNoteError("invalid_params", `${fieldId} requires an array of record IDs`, 400);
+      }
+      normalized[fieldId] = cell;
+      continue;
+    }
+    if (field.type === "lookup") {
+      throw new StructuredNoteError("invalid_params", `${fieldId} is a read-only lookup field`, 400);
+    }
     if (field.type === "checkbox") {
       if (typeof cell !== "boolean") throw new StructuredNoteError("invalid_params", `${fieldId} requires a boolean`, 400);
     } else if (field.type === "number") {
@@ -117,18 +137,19 @@ const tableFieldOptions = (value: unknown) => {
 
 export const tableFieldInput = (value: unknown): TableField => {
   const input = tableObject(value, "field");
-  if (Object.keys(input).some((key) => !["name", "type", "options"].includes(key))) {
-    throw new StructuredNoteError("invalid_params", "field must include only name, type, or options", 400);
+  if (Object.keys(input).some((key) => !["name", "type", "options", "relation", "lookup"].includes(key))) {
+    throw new StructuredNoteError("invalid_params", "field must include only name, type, options, relation, or lookup", 400);
   }
   const type = tableFieldType(input.type);
-  if (type !== "select" && input.options !== undefined) {
+  const isChoice = type === "select" || type === "multi_select";
+  if (!isChoice && input.options !== undefined) {
     throw new StructuredNoteError("invalid_params", "Only select fields can have options", 400);
   }
   return {
     id: createTableId("fld"),
     name: tableFieldName(input.name),
     type,
-    ...(type === "select" ? { options: tableFieldOptions(input.options) } : {}),
+    ...(isChoice ? { options: tableFieldOptions(input.options) } : {}),
   };
 };
 
@@ -144,16 +165,18 @@ const tableFieldPatch = (current: TableField, value: unknown): Partial<Pick<Tabl
     throw new StructuredNoteError("invalid_params", "changes must include only name, type, or options", 400);
   }
   const type = changes.type === undefined ? current.type : tableFieldType(changes.type);
-  if (type !== "select" && changes.options !== undefined) {
+  const isChoice = type === "select" || type === "multi_select";
+  const wasChoice = current.type === "select" || current.type === "multi_select";
+  if (!isChoice && changes.options !== undefined) {
     throw new StructuredNoteError("invalid_params", "Only select fields can have options", 400);
   }
-  if (type === "select" && current.type !== "select" && changes.options === undefined) {
+  if (isChoice && !wasChoice && changes.options === undefined) {
     throw new StructuredNoteError("invalid_params", "Changing to select requires options", 400);
   }
   return {
     ...(changes.name === undefined ? {} : { name: tableFieldName(changes.name) }),
     ...(changes.type === undefined ? {} : { type }),
-    ...(type === "select" && changes.options !== undefined ? { options: tableFieldOptions(changes.options) } : {}),
+    ...(isChoice && changes.options !== undefined ? { options: tableFieldOptions(changes.options) } : {}),
   };
 };
 

@@ -108,7 +108,7 @@ export function recordProjection(header: TableDocument, record: TableRecord) {
             f.id,
             f.type === "attachment"
               ? Array.isArray(v)
-                ? v.map((a) => a.filename.toLocaleLowerCase())
+                ? v.map((a) => (typeof a === "string" ? a : a.filename).toLocaleLowerCase())
                 : []
               : String(v ?? "").toLocaleLowerCase(),
           ];

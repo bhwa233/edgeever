@@ -1,3 +1,4 @@
+import type { SidebarSettingsProps } from "@/components/settings/SidebarSettingsItem";
 import {
   AudioLines,
   BookOpenText,
@@ -34,7 +35,7 @@ import { AuthorXSettingsLink } from "./settings/AuthorXSettingsLink";
 import { FeedbackLink } from "./settings/FeedbackLink";
 import { GitHubStarSettingsLink } from "./settings/GitHubStarSettingsLink";
 import type { StartupNotebookSettingsProps } from "./settings/StartupNotebookSettingsItem";
-import { PreferenceCard } from "./settings/PreferenceCard";
+import { PreferenceCard, type WorkspaceLayoutSetting } from "./settings/PreferenceCard";
 import { SponsorSettingsLink } from "./settings/SponsorSettingsLink";
 import { ThemeToggle } from "./ThemeToggle";
 import type { AuthUser } from "@edgeever/shared";
@@ -70,10 +71,12 @@ const subscribeViewport = (callback: () => void) => {
 };
 
 interface SettingsPaneProps {
+  workspaceLayout?: WorkspaceLayoutSetting;
   startupNotebook: StartupNotebookSettingsProps;
   onClose: () => void;
   onOpenTemplates: () => void;
   onOpenAiPrompts: () => void;
+  sidebarSettings: SidebarSettingsProps;
   imageCompressionEnabled: boolean;
   onImageCompressionChange: (enabled: boolean) => void;
   shortcutSettings: ShortcutSettings;
@@ -116,10 +119,12 @@ interface TabItem {
 }
 
 export const SettingsPane = ({
+  workspaceLayout,
   startupNotebook,
   onClose,
   onOpenTemplates,
   onOpenAiPrompts,
+  sidebarSettings,
   imageCompressionEnabled,
   onImageCompressionChange,
   shortcutSettings,
@@ -270,7 +275,9 @@ export const SettingsPane = ({
         return (
           <div className="grid gap-6">
             <PreferenceCard
+              sidebarSettings={sidebarSettings}
               section={key}
+              workspaceLayout={workspaceLayout}
               startupNotebook={startupNotebook}
               demoMode={demoMode}
               imageCompressionEnabled={imageCompressionEnabled}

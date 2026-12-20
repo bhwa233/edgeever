@@ -105,7 +105,7 @@ describe("desktop create-note wiring", () => {
     expect(workspaceSource).toContain("readDesktopWorkspaceRestoreState");
     expect(workspaceSource).toContain("writeDesktopWorkspaceRestoreState");
     expect(workspaceSource).toContain("const initialSelection = hasInitialUrlWorkspaceState");
-    expect(workspaceSource).toContain(": desktopWorkspaceRestore;");
+    expect(workspaceSource).toContain(": desktopWorkspaceRestore ?? (restoreTreeMemo ? initialWebWorkspace : null);");
     expect(workspaceSource).toContain("useWorkspaceSelection(initialSelection)");
     expect(editorSource).toContain("onHibernatePrepare");
   });

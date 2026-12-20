@@ -453,7 +453,7 @@ test("keeps a new mind-map editor and its draft when its temporary id is remappe
 
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "选择笔记类型", exact: true }).click();
+    await page.locator("#edgeever-notebook-sidebar").getByRole("button", { name: "新建笔记", exact: true }).click();
     await page.getByRole("menuitem", { name: "思维导图", exact: true }).click();
     memoId = await createdId;
     const canvas = page.locator('[data-diagram-kind="mind-map"]');

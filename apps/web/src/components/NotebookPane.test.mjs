@@ -18,23 +18,14 @@ test("keeps proactive AI out of primary navigation", () => {
 });
 
 test("keeps the desktop create-note control compact with one neutral outline", () => {
-  const css = readGlobalsCss();
-
   expect(source).toContain('rounded-xl border border-slate-200/90');
-  expect(source).toContain('className="group flex h-10 max-w-[calc(100%-2.25rem)]');
-  expect(source).toContain('className="group relative flex h-10 min-w-9 flex-1');
-  expect(source).toContain('before:inset-y-2');
-  expect(source).toContain('data-[state=open]:bg-workspace-selection data-[state=open]:text-slate-950');
-  expect(source).toContain('t("diagram.moreTypes")');
-  expect(source).toContain('group-data-[state=open]:rotate-180');
-  expect(source).toContain("edgeever-create-memo-split__more-label");
-  expect(css).toContain(".edgeever-create-memo-split__more-label");
-  expect(css).toContain("@container (max-width: 11.749rem)");
-  expect(source).not.toContain('focus-visible:ring-inset focus-visible:ring-emerald-500');
+  expect(source).toContain('<CreateMemoMenu {...createMenuProps}>');
+  expect(source).not.toContain('onClick={() => onCreateMemo()}');
+  expect(source).not.toContain('t("diagram.moreTypes")');
   expect(source).not.toContain('title={t("notebookPane.newMemo")}');
 });
 
-test("keeps the desktop sync status bar and sidebar chrome compact and folds template creation into the more-types menu", () => {
+test("keeps the desktop sync status bar and sidebar chrome compact and includes template creation in the new note menu", () => {
   const syncBar = source.split("const SyncStatusBar")[1]?.split("export const NotebookPane")[0];
 
   expect(syncBar).toContain("h-6 border-transparent bg-transparent px-1.5 text-slate-500");
@@ -44,7 +35,7 @@ test("keeps the desktop sync status bar and sidebar chrome compact and folds tem
   expect(syncBar).not.toContain("mb-3");
   expect(source).toContain('className="px-3 pt-1"');
   expect(source).toContain('className="hidden shrink-0 px-3 pb-1.5 pt-1 lg:block"');
-  expect(source).toContain('className="group flex h-10 max-w-[calc(100%-2.25rem)]');
+  expect(source).toContain("const createMenuProps = { onCreateMemo, onOpenTemplates, onOpenImport }");
   expect(source).toContain('className="mb-1 space-y-1"');
   expect(source).not.toContain("mb-1 hidden h-8 w-full items-center justify-start gap-2");
   expect(source).not.toContain("mb-3 hidden h-8 w-full");
@@ -54,7 +45,7 @@ test("keeps the desktop sync status bar and sidebar chrome compact and folds tem
 });
 
 test("lists diagram, whiteboard, template, and import entries in the create menu without beta badges", () => {
-  const createTypeMenu = source.split("const CreateMemoTypeItems")[1]?.split("const getSyncStatusLabel")[0];
+  const createTypeMenu = readFileSync(new URL("./CreateMemoMenu.tsx", import.meta.url), "utf8");
   const diagramSection = createTypeMenu?.split('onCreateMemo("infographic")')[0];
   const workspace = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
 
@@ -67,7 +58,7 @@ test("lists diagram, whiteboard, template, and import entries in the create menu
   expect(createTypeMenu).toContain('t("templates.useTemplate")');
   expect(createTypeMenu).toContain('t("noteImport.importNotes")');
   expect(createTypeMenu).toContain("onSelect={onOpenImport}");
-  expect(workspace).toContain("onOpenImport={() => noteImport.open(");
+  expect(workspace).toContain("onOpenImport: () => noteImport.open(");
   expect(diagramSection).not.toContain("DiagramBetaBadge");
   expect(createTypeMenu).not.toContain("Beta");
 });
@@ -92,7 +83,8 @@ describe("NotebookPane sidebar collapse", () => {
     const rail = source.split('data-notebook-sidebar-rail')[1]?.split(") : (")[0];
 
     expect(rail).toContain('aria-label={t("notebookPane.newMemo")}');
-    expect(rail).toContain("<LayoutGrid");
+    expect(rail).toContain("<CreateMemoMenu");
+    expect(rail).not.toContain("<LayoutGrid");
     expect(rail).toContain("navigation.map");
     expect(rail).toContain('label={t("notebookPane.notebooks")}');
     expect(rail).toContain("renderShortcuts(true)");

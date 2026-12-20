@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Component, FileText, GitFork, Home, PenTool, PieChart, Plus, Search, Table2, UserRound, Workflow, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Home, Plus, Search, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CreateMemoMenu } from "./CreateMemoMenu";
 import {
   Drawer,
   DrawerContent,
@@ -60,6 +60,8 @@ export const MobileBottomNav = ({
   canCreateMemo,
   isCreating,
   onCreateMemo,
+  onOpenTemplates,
+  onOpenImport,
   onHome,
   onOpenSettings,
 }: {
@@ -67,6 +69,8 @@ export const MobileBottomNav = ({
   canCreateMemo: boolean;
   isCreating: boolean;
   onCreateMemo: (kind?: NoteCreateKind) => void;
+  onOpenTemplates: () => void;
+  onOpenImport: () => void;
   onHome: () => void;
   onOpenSettings: () => void;
 }) => {
@@ -81,53 +85,17 @@ export const MobileBottomNav = ({
     >
       <div className="relative grid h-mobile-bottom-nav grid-cols-3 items-center">
         <MobileBottomNavButton active={activeItem === "home"} icon={<Home className="h-5 w-5" />} label={t("nav.home")} onClick={onHome} />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              className="flex h-mobile-touch flex-col items-center justify-center gap-0.5 rounded-md text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
-              type="button"
-              aria-label={createMemoLabel}
-              disabled={!canCreateMemo || isCreating}
-            >
-              <Plus className="h-5 w-5" />
-              <span>{t("nav.createMemo")}</span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" side="top" sideOffset={8} className="w-60">
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo()}>
-              <FileText className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("diagram.normalNote")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("mind-map")}>
-              <GitFork className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("diagram.mindMap")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("flowchart")}>
-              <Workflow className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("diagram.flowchart")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("architecture")}>
-              <Component className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("diagram.architecture")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("infographic")}>
-              <PieChart className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("infographic.name")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("poster")}>
-        <FileText className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("poster.name")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("whiteboard")}>
-        <PenTool className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("whiteboard.menuLabel")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("table")}>
-              <Table2 className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("structuredTable.name")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <CreateMemoMenu onCreateMemo={onCreateMemo} onOpenTemplates={onOpenTemplates} onOpenImport={onOpenImport} align="center" side="top">
+          <button
+            className="flex h-mobile-touch flex-col items-center justify-center gap-0.5 rounded-md text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            aria-label={createMemoLabel}
+            disabled={!canCreateMemo || isCreating}
+          >
+            <Plus className="h-5 w-5" />
+            <span>{t("nav.createMemo")}</span>
+          </button>
+        </CreateMemoMenu>
         <MobileBottomNavButton active={activeItem === "settings"} icon={<UserRound className="h-5 w-5" />} label={t("nav.mine")} notice={deployedUpdateUnseen} onClick={onOpenSettings} />
       </div>
     </nav>

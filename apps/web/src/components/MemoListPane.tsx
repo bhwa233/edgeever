@@ -81,6 +81,8 @@ import { MemoCard } from "./MemoCard";
 import { preopenNotePrintWindow } from "@/lib/note-print-window";
 import { MemoNotebookSites } from "./MemoNotebookSites";
 import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
+import { CreateMemoMenu } from "./CreateMemoMenu";
+
 const WeChatCopyProgress = lazy(() =>
   import("./WeChatCopyProgress").then((module) => ({ default: module.WeChatCopyProgress })),
 );
@@ -119,7 +121,6 @@ import {
 
 const isDesktopViewport = () => window.matchMedia("(min-width: 1024px)").matches;
 
-const CreateMemoTypeItems = lazy(() => import("./NotebookPane").then(module => ({ default: module.CreateMemoTypeItems })));
 
 const MobileListActionsSheet = lazy(() =>
   import("./MemoListMobileSheets").then((module) => ({ default: module.MobileListActionsSheet }))
@@ -1188,21 +1189,11 @@ export const MemoListPane = ({
                 <span className="truncate">{listTitle}</span>
                 {!isLoading && !isError && <span className="text-sm font-normal tabular-nums text-slate-500">{totalMemoCount}</span>}
               </h1>
-              <div className="flex overflow-hidden rounded-lg border border-[var(--workspace-divider)] bg-card">
-                <Button size="sm" variant="ghost" disabled={!canCreateMemo || isCreating} onClick={() => onCreateMemo()}>
+              <CreateMemoMenu onCreateMemo={onCreateMemo} align="end">
+                <Button size="sm" variant="ghost" className="border border-[var(--workspace-divider)] bg-card" disabled={!canCreateMemo || isCreating}>
                   <Plus className="h-4 w-4" />{t("memoList.newMemo")}
                 </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="icon" variant="ghost" disabled={!canCreateMemo || isCreating} aria-label={t("diagram.createType")}>
-                      <ChevronDown className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <Suspense fallback={null}><CreateMemoTypeItems onCreateMemo={onCreateMemo} /></Suspense>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+              </CreateMemoMenu>
             </div>
           )}
           {selectionMode ? (
@@ -1749,10 +1740,12 @@ export const MemoListPane = ({
                 : t("memoList.noFilteredDescription")}
             </div>
             {memos.length === 0 && canCreateMemo && view !== "trash" && view !== "shared" && (
-              <Button className="mt-4 justify-center" size="sm" variant="solid" onClick={() => onCreateMemo()} disabled={isCreating}>
-                <FilePlus2 className="h-4 w-4" />
-                {t("memoList.newMemo")}
-              </Button>
+              <CreateMemoMenu onCreateMemo={onCreateMemo} align="center">
+                <Button className="mt-4 justify-center" size="sm" variant="solid" disabled={isCreating}>
+                  <FilePlus2 className="h-4 w-4" />
+                  {t("memoList.newMemo")}
+                </Button>
+              </CreateMemoMenu>
             )}
           </div>
         ) : (

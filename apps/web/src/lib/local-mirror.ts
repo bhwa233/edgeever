@@ -1,3 +1,4 @@
+import { matchesCategory, sortCategory, type CategoryQuery } from "./web-categories";
 import { compareMemoTitleOrder } from "@edgeever/shared/memo-title";
 import { materializeTableChanges } from "@/lib/table-sync";
 import { clearAiBodyDraftScope } from "./ai-body-draft-store";
@@ -49,6 +50,9 @@ import { getLocalActionQueueId } from "@/lib/sync-queue";
 export type LocalMemoListParams = {
   notebookId?: string | null;
   includeTotal?: boolean;
+  /** A null order starts a tree branch. Subsequent pages reuse its sorted IDs. */
+  treeOrder?: string[] | null;
+  category?: CategoryQuery;
   /** Remote continuation token; local mirrors use offset instead. */
   cursor?: string | null;
   notebookIds?: string[];
@@ -63,6 +67,7 @@ export type LocalMemoListParams = {
 
 export type LocalMemoListResponse = {
   memos: MemoSummary[];
+  treeOrder?: string[];
   totalCount?: number;
   nextCursor: string | null;
 };
@@ -272,7 +277,21 @@ export const listLocalNotebooks = async (scope: string): Promise<{ notebooks: No
 };
 
 export const listLocalMemos = async (scope: string, params: LocalMemoListParams): Promise<LocalMemoListResponse> => {
-  let memos = await localDb.memos.where("scope").equals(scope).toArray();
+  const offset = Math.max(0, params.offset ?? 0);
+  const limit = params.limit ?? 50;
+  // Reuse the existing page size. Reading an entire workspace per expanded branch or page
+  // would multiply IndexedDB reads by the number of open notebooks.
+  if (params.treeOrder) {
+    const ids = params.treeOrder.slice(offset, offset + limit);
+    const rows = await localDb.memos.bulkGet(ids.map(id => [scope, id]));
+    return {
+      memos: rows.flatMap(row => row && !row.isDeleted && row.notebookId === params.notebookId ? [toSummary(row)] : []),
+      nextCursor: offset + ids.length < params.treeOrder.length ? String(offset + ids.length) : null,
+    };
+  }
+  let memos = params.treeOrder === null && params.notebookId
+    ? await localDb.memos.where("notebookId").equals(params.notebookId).filter(row => row.scope === scope).toArray()
+    : await localDb.memos.where("scope").equals(scope).toArray();
   const notebookIds = params.notebookIds ?? (params.notebookId ? [params.notebookId] : null);
   const tag = params.tag?.trim().toLocaleLowerCase();
 
@@ -310,11 +329,19 @@ export const listLocalMemos = async (scope: string, params: LocalMemoListParams)
     memos.sort(compareMemos);
   }
 
+  const category = params.category;
+  if (category) {
+    if (category.rules.some(rule => rule.field === "kind") || category.sorts?.some(rule => rule.fieldId === "kind")) {
+      for (const memo of memos) Object.assign(memo, toSummary(memo));
+    }
+    memos = memos.filter(memo => matchesCategory(memo, category));
+    sortCategory(memos, category);
+  }
   const totalCount = memos.length;
-  const offset = Math.max(0, params.offset ?? 0);
-  const page = memos.slice(offset, offset + (params.limit ?? 50));
+  const page = memos.slice(offset, offset + limit);
   return {
     memos: page.map(toSummary),
+    ...(params.treeOrder === null ? { treeOrder: memos.map(memo => memo.id) } : {}),
     ...(params.includeTotal === false ? {} : { totalCount }),
     nextCursor: offset + page.length < totalCount ? String(offset + page.length) : null,
   };

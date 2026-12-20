@@ -1,3 +1,4 @@
+import { categorySorts, type Category } from "@/lib/web-categories";
 import { DeferredToolLoading } from "./DeferredToolLoading";
 import { DesktopAttachmentWritebacks } from "./attachments/DesktopAttachmentWritebacks";
 import { useNoteImport } from "@/lib/note-import/use-note-import";
@@ -141,6 +142,10 @@ import { useNoteProse } from "@/hooks/useNoteProse";
 import { clearDemoNoteProse } from "@/lib/note-prose-local";
 import { DEFAULT_NOTE_PROSE_STYLE_PREFERENCES, writeNoteProseStylePreference } from "@/lib/note-prose-style-preference";
 import { applyEditorBodyFontPreference, writeEditorBodyFontPreference } from "@/lib/editor-body-font";
+import { getNotebookPath, recordWebVisit, useWebWorkspaceLayout } from "@/hooks/useWebWorkspaceLayout";
+import { NotebookTreeMemos } from "./NotebookTreeMemos";
+import { WebWorkspaceToolbar } from "./WebWorkspaceToolbar";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { useWorkspacePreferences } from "@/hooks/useWorkspacePreferences";
 import { useWorkspaceSelection } from "@/hooks/useWorkspaceSelection";
 import { useMemoLinkNavigation } from "@/hooks/useMemoLinkNavigation";
@@ -237,6 +242,10 @@ export const WorkspaceApp = ({
     getConfiguredDesktopApiBaseUrl() || window.location.origin,
     user?.id,
   );
+  const { initial: initialWebWorkspace, layout: webLayout, setLayout: setWebLayout, treeLayout, expandedNotebookIds,
+    visits, setVisits, removeVisits, categories, setCategories,
+    setNotebookOpen, revealNotebook, drawerOpen, setDrawerOpen, save: saveWebWorkspace } = useWebWorkspaceLayout(preferenceScope);
+  const layoutChanged = useRef(false);
   const [startupNotebookState] = useState(() => readStartupNotebookState(preferenceScope));
   const [startupNotebookPreference, setStartupNotebookPreference] = useState(startupNotebookState.preference);
   const [startupNotebookSaveFailed, setStartupNotebookSaveFailed] = useState(false);
@@ -261,12 +270,14 @@ export const WorkspaceApp = ({
       ? readDesktopWorkspaceRestoreState(undefined, preferenceScope)
       : null
   ));
+  const restoreTreeMemo = treeLayout && !isTrashRoute && startupNotebookState.preference.mode !== "specific"
+    ? initialWebWorkspace.selectedMemoId : null;
   const [startupNotebookTarget, setStartupNotebookTarget] = useState(() =>
-    desktopWorkspaceRestore || isTrashRoute || isInitialMobileEditorReturn || rendererRecoveryMode
+    desktopWorkspaceRestore || restoreTreeMemo || isTrashRoute || isInitialMobileEditorReturn || rendererRecoveryMode
       ? null
       : getStartupNotebookTarget(startupNotebookState.preference, startupNotebookState.recent)
   );
-  const [activePane, setActivePane] = useState<Pane>(() => ((isInitialSettingsRoute || isInitialPluginsRoute || isInitialTemplatesRoute || isInitialAiPromptsRoute || isInitialExecutionCenterRoute) && !isInitialMobileEditorReturn ? "editor" : "memos"));
+  const [activePane, setActivePane] = useState<Pane>(() => (restoreTreeMemo || (isInitialSettingsRoute || isInitialPluginsRoute || isInitialTemplatesRoute || isInitialAiPromptsRoute || isInitialExecutionCenterRoute) && !isInitialMobileEditorReturn ? "editor" : "memos"));
   const [memoView, setMemoView] = useState<MemoView>(() => (
     isTrashRoute ? "trash" : desktopWorkspaceRestore?.memoView ?? "notebook"
   ));
@@ -285,12 +296,12 @@ export const WorkspaceApp = ({
     setSelectedMemoIds,
     setSelectedNotebookId,
     setSelectionMoveTargetNotebookId,
-  } = useWorkspaceSelection(desktopWorkspaceRestore);
+  } = useWorkspaceSelection(desktopWorkspaceRestore ?? (restoreTreeMemo ? initialWebWorkspace : null));
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const demoNotebookAutoSelectionHandledRef = useRef(startupNotebookState.preference.mode !== "all");
+  const demoNotebookAutoSelectionHandledRef = useRef(treeLayout || startupNotebookState.preference.mode !== "all");
   const [createdMemoEditId, setCreatedMemoEditId] = useState<string | null>(null);
   const pendingCreatedMemoIdRef = useRef<string | null>(null);
-  const pendingQuickSwitcherMemoIdRef = useRef<string | null>(desktopWorkspaceRestore?.selectedMemoId ?? null); // also link/companion/plugin opens not yet in the list
+  const pendingQuickSwitcherMemoIdRef = useRef<string | null>(desktopWorkspaceRestore?.selectedMemoId ?? restoreTreeMemo); // also link/companion/plugin opens not yet in the list
   useEffect(() => {
     if (!window.edgeeverDesktop?.isAvailable || startupNotebookTarget) return;
     writeDesktopWorkspaceRestoreState({
@@ -635,13 +646,38 @@ export const WorkspaceApp = ({
   const [memoFilterMode, setMemoFilterMode] = useState<MemoFilterMode>("all");
   const sortNotebookId = memoView === "notebook" && !selectedTag ? selectedNotebookId : null;
   const [sessionSorts, setSessionSorts] = useState(new Map<string | null, MemoSortMode>());
-  const memoSortMode = useMemo(() => sessionSorts.get(sortNotebookId) ?? readMemoSortPreference(sortNotebookId, sessionSorts.get(null)),
+  const notebookSort = useMemo(() => sessionSorts.get(sortNotebookId) ?? readMemoSortPreference(sortNotebookId, sessionSorts.get(null)),
     [sessionSorts, sortNotebookId]);
   const [mobileEditorReturnPreview, setMobileEditorReturnPreview] = useState<MobileEditorReturnPreview | null>(() =>
     readMobileEditorReturnPreview(route.mobileEditorReturnMemoId)
   );
   const [isOnline, setIsOnline] = useState(isBrowserOnline);
   const [isDesktop, setIsDesktop] = useState(isDesktopViewport);
+  const treeListVisible = treeLayout && rightView === "editor" && (activePane !== "editor" || !selectedMemoId);
+  const webNotes = treeLayout && memoView === "notebook" && !selectedTag;
+  const [categoryId, setCategoryId] = useState("all");
+  const home = webNotes && !selectedNotebookId;
+  const category = categories.find(item => item.id === categoryId)!;
+  const memoSortMode = home ? category.sort ?? "updated-desc" : notebookSort;
+  const webLists = useRef(new Map<string, { search: string; filter: MemoFilterMode }>());
+  useEffect(() => {
+    if (webNotes && treeListVisible) {
+      webLists.current.set(selectedNotebookId ?? `category:${categoryId}`, { search, filter: memoFilterMode });
+    }
+  }, [webNotes, treeListVisible, selectedNotebookId, categoryId, search, memoFilterMode]);
+  const updateCategories = (items: Category[]) => {
+    for (const item of categories) {
+      const next = items.find(entry => entry.id === item.id);
+      if (!next || next.filter !== item.filter) webLists.current.delete(`category:${item.id}`);
+    }
+    setCategories(items);
+  };
+  const selectCategory = (item: Category) => {
+    const saved = webLists.current.get(`category:${item.id}`);
+    setSearch(saved?.search ?? "");
+    setMemoFilterMode(saved?.filter ?? item.filter ?? "all");
+    setCategoryId(item.id);
+  };
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -669,6 +705,7 @@ export const WorkspaceApp = ({
     setSyncSummary,
     syncSummary,
   } = useWorkspaceQueuedSync({
+    treeLayout,
     isOnline,
     localDataScope,
     pendingCreatedMemoIdRef,
@@ -1335,6 +1372,19 @@ export const WorkspaceApp = ({
     () => (selectedNotebookId && !selectedTag ? getNotebookScopeIds(notebooks, selectedNotebookId, showDescendantNotes) : []),
     [notebooks, selectedNotebookId, selectedTag, showDescendantNotes]
   );
+  const sorts = categorySorts(category);
+  const visitTimes = home && (categoryId === "recent" || sorts.some(rule => rule.fieldId === "visited"))
+    ? Object.fromEntries(visits.map(({ id, at }) => [id, at])) : undefined;
+  const categoryQuery = home && (categoryId !== "all" || sorts.length) ? {
+    sorts,
+    paths: sorts.some(rule => rule.fieldId === "notebook") ? Object.fromEntries(notebooks.map(book =>
+      [book.id, getNotebookPath(notebooks, book.id).map(item => item.name).join(" / ")])) : undefined,
+    visitTimes: categoryId === "recent" ? undefined : visitTimes,
+    rules: category.rules,
+    any: category.any,
+    inboxId: defaultMemoNotebookId,
+    visited: categoryId === "recent" ? visitTimes : undefined,
+  } : undefined;
   const sharedWithMeAvailable = authRequired && Boolean(user);
   const sharedNotebooksQuery = useQuery({
     queryKey: ["shared-with-me-notebooks", user?.id],
@@ -1357,8 +1407,9 @@ export const WorkspaceApp = ({
       memoSortMode,
       selectedNotebookScopeIds,
       selectedTag,
+      ...(categoryQuery ? ["category", categoryQuery, localDataScope] : []),
     ],
-    enabled: !startupNotebookTarget && (memoView !== "shared" || (sharedWithMeAvailable && isOnline)),
+    enabled: (!treeLayout || treeListVisible) && !startupNotebookTarget && (memoView !== "shared" || (sharedWithMeAvailable && isOnline)),
     queryFn: async ({ pageParam }) => {
       if (memoView === "shared") {
         const result = await api.listSharedWithMeMemos({
@@ -1374,6 +1425,7 @@ export const WorkspaceApp = ({
       }
       return repository.listMemos({
         includeTotal: !pageParam,
+        category: categoryQuery,
         cursor: pageParam,
         notebookId: memoView === "notebook" && !selectedTag ? selectedNotebookId : null,
         notebookIds: memoView === "notebook" && !selectedTag ? selectedNotebookScopeIds : undefined,
@@ -1429,13 +1481,14 @@ export const WorkspaceApp = ({
   const previousMemoId = selectedMemoIndex > 0 ? memos[selectedMemoIndex - 1]?.id : null;
   const nextMemoId =
     selectedMemoIndex >= 0 && selectedMemoIndex < memos.length - 1 ? memos[selectedMemoIndex + 1]?.id : null;
-  const detailMemoId = rendererRecoveryMode ? null : selectedMemoId ?? memos[0]?.id ?? null;
+  const detailMemoId = rendererRecoveryMode || treeListVisible ? null : selectedMemoId ?? memos[0]?.id ?? null;
 
   const clearPendingMemoSelection = useMemoSelectionReconciliation({
     memos,
     selectedMemoId,
     setSelectedMemoId,
     rendererRecoveryMode,
+    treeLayout,
     creatingMemoSelectionRef,
     pendingCreatedMemoIdRef,
     pendingOpenedMemoIdRef: pendingQuickSwitcherMemoIdRef,
@@ -1466,6 +1519,18 @@ export const WorkspaceApp = ({
         : repository.getMemo(detailMemoId as string, memoView === "trash"),
     enabled: Boolean(detailMemoId) && (memoView !== "shared" || (sharedWithMeAvailable && isOnline)),
   });
+  useEffect(() => {
+    // A restored note may have been removed on another device. Only a confirmed
+    // missing note should return to All notes, never a temporary network error.
+    if (webNotes && detailMemoId && memoQuery.error instanceof ApiRequestError && memoQuery.error.status === 404) {
+      removeVisits([detailMemoId]);
+      clearPendingMemoSelection();
+      setSelectedMemoId(null);
+      setSelectedNotebookId(null);
+      setActivePane("memos");
+    }
+  }, [webNotes, detailMemoId, memoQuery.error, clearPendingMemoSelection, setSelectedMemoId, setSelectedNotebookId, removeVisits]);
+
   const prefetchMemoDetail = useCallback((memoId: string) => {
     if (memoView === "shared" && (!sharedWithMeAvailable || !isOnline)) return;
     void queryClient.prefetchQuery({
@@ -1613,7 +1678,7 @@ export const WorkspaceApp = ({
     setSelectedMemoId(memo.id);
     setActivePane("editor");
 
-    if (!isDesktopViewport() && !isStructuredNote) {
+    if (!treeLayout && !isDesktopViewport() && !isStructuredNote) {
       openStandaloneMobileEditor(memo.id);
     }
   };
@@ -1697,7 +1762,7 @@ export const WorkspaceApp = ({
       setCreatedMemoEditId(data.memo.id);
       setSelectedMemoId(data.memo.id);
       setActivePane("editor");
-      if (!isDesktopViewport()) openStandaloneMobileEditor(data.memo.id);
+      if (!treeLayout && !isDesktopViewport()) openStandaloneMobileEditor(data.memo.id);
     },
   });
 
@@ -1769,11 +1834,19 @@ export const WorkspaceApp = ({
 
   const moveMemosMutation = useMutation({
     mutationFn: repository.moveMemos,
-    onSuccess: async () => {
+    onSuccess: async (_, { memoIds, notebookId }) => {
+      if (treeLayout && !treeListVisible && selectedMemoId && memoIds.includes(selectedMemoId)) {
+        setSelectedNotebookId(notebookId);
+        queryClient.setQueryData<{ memo: MemoDetail }>(memoDetailQueryKey(selectedMemoId, "notebook"), current =>
+          current && { memo: { ...current.memo, notebookId } }
+        );
+      }
       clearMemoSelection();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["memos"] }),
-        queryClient.invalidateQueries({ queryKey: ["memo"] }),
+        // Web moves and pin changes are queued locally. An immediate detail fetch can
+        // restore the previous server value before the queued mutation is acknowledged.
+        queryClient.invalidateQueries({ queryKey: ["memo"], refetchType: treeLayout ? "none" : "active" }),
         queryClient.invalidateQueries({ queryKey: ["notebooks"] }),
       ]);
     },
@@ -1808,13 +1881,16 @@ export const WorkspaceApp = ({
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["memos"] }),
-        queryClient.invalidateQueries({ queryKey: ["memo"] }),
+        // Web moves and pin changes are queued locally. An immediate detail fetch can
+        // restore the previous server value before the queued mutation is acknowledged.
+        queryClient.invalidateQueries({ queryKey: ["memo"], refetchType: treeLayout ? "none" : "active" }),
         queryClient.invalidateQueries({ queryKey: ["notebooks"] }),
       ]);
     },
   });
 
   const { deleteMemosMutation, deleteMemoMutation, emptyTrashMutation } = useWorkspaceMemoRemoval({
+    onRemoved: treeLayout ? removeVisits : undefined,
     activePane,
     clearMemoSelection,
     memos,
@@ -1950,7 +2026,7 @@ export const WorkspaceApp = ({
   const selectedInfographicNote = Boolean(parseInfographicDocument(selectedMemo?.contentMarkdown));
   const desktopNotebookSidebarCollapsed = Boolean(isDesktop && notebookSidebarCollapsed);
   const desktopFocusModeActive = Boolean(
-    isDesktop && desktopFocusMode && rightView === "editor" && selectedMemo && !memoSelectionModeActive
+    isDesktop && !treeListVisible && desktopFocusMode && rightView === "editor" && selectedMemo && !memoSelectionModeActive
   );
   const selectionMoveNotebookOptions = useMemo(() => getNotebookMoveOptions(notebooks), [notebooks]);
   const selectedMemosInCurrentList = useMemo(
@@ -2104,10 +2180,10 @@ export const WorkspaceApp = ({
     }
   }, [desktopShareNotebookId]);
 
-  const handleCreateMemo = (kind?: NoteCreateKind) => {
-    const targetNotebookId = createMemoNotebookId;
+  const handleCreateMemo = (kind?: NoteCreateKind, notebookId?: string) => {
+    const targetNotebookId = notebookId ?? createMemoNotebookId;
 
-    if (!targetNotebookId || memoView === "trash") {
+    if (!targetNotebookId || (!notebookId && memoView === "trash")) {
       return;
     }
 
@@ -2311,7 +2387,7 @@ export const WorkspaceApp = ({
   };
 
   const handleMoveDraggedMemos = (memoIds: string[], targetNotebookId: string) => {
-    if (memoView === "trash" || moveMemosMutation.isPending) {
+    if ((!treeLayout && memoView === "trash") || moveMemosMutation.isPending) {
       return;
     }
 
@@ -2592,6 +2668,14 @@ export const WorkspaceApp = ({
   };
 
   const handleSelectNotebook = (notebookId: string) => {
+    if (treeLayout) {
+      revealNotebook(notebooks, notebookId);
+      const saved = webLists.current.get(notebookId);
+      setSearch(saved?.search ?? "");
+      setMemoFilterMode(saved?.filter ?? "all");
+      setSelectedMemoId(null);
+      setDrawerOpen(false);
+    }
     clearPendingMemoSelection();
     navigateWorkspaceHome();
     setMemoView("notebook");
@@ -2608,6 +2692,11 @@ export const WorkspaceApp = ({
   };
 
   const handleSelectAllMemos = (remember = true) => {
+    if (treeLayout) {
+      setDrawerOpen(false);
+      selectCategory(category);
+      setSelectedMemoId(null);
+    }
     setStartupNotebookTarget(null);
     if (remember) rememberWorkspaceNotebook(preferenceScope, null);
     // An explicit All notes selection takes precedence over the startup default.
@@ -2628,6 +2717,7 @@ export const WorkspaceApp = ({
   };
 
   const handleOpenSharedWithMe = () => {
+    setDrawerOpen(false);
     clearPendingMemoSelection();
     navigateWorkspaceHome();
     setMemoView("shared");
@@ -2683,6 +2773,11 @@ export const WorkspaceApp = ({
   }, []);
 
   const handleGlobalSearch = useCallback(() => {
+    if (treeLayout) {
+      setQuickSwitcherQuery("");
+      setQuickSwitcherOpen(true);
+      return;
+    }
     clearPendingMemoSelection();
     navigateWorkspaceHome();
     setMemoView("notebook");
@@ -2692,9 +2787,10 @@ export const WorkspaceApp = ({
     setRightView("editor");
     clearMemoSelection();
     handleMobileSearch();
-  }, [clearMemoSelection, clearPendingMemoSelection, handleMobileSearch, navigateWorkspaceHome, setSelectedNotebookId]);
+  }, [treeLayout, clearMemoSelection, clearPendingMemoSelection, handleMobileSearch, navigateWorkspaceHome, setSelectedNotebookId]);
 
   const handleOpenQuickSwitcherMemo = useCallback((memo: MemoSummary) => {
+    setDrawerOpen(false);
     focusDetachedMemo(memo.id);
     pendingQuickSwitcherMemoIdRef.current = memo.id;
     setQuickSwitcherOpen(false);
@@ -2785,6 +2881,10 @@ export const WorkspaceApp = ({
 
   const handleSortModeChange = (mode: MemoSortMode) => {
     if (mode !== memoSortMode) clearPendingMemoSelection();
+    if (home) {
+      setCategories(categories.map(item => item === category ? { ...item, sort: mode } : item));
+      return;
+    }
     setSessionSorts(previous => new Map(previous).set(sortNotebookId, mode));
     writeMemoSortPreference(mode, sortNotebookId);
   };
@@ -3252,7 +3352,7 @@ export const WorkspaceApp = ({
 
       if (action === "focusSearch") {
         event.preventDefault();
-        if (getSearchShortcutScope(selectedMemoId) === "memo-list") {
+        if (treeListVisible || getSearchShortcutScope(selectedMemoId) === "memo-list") {
           clearMemoSelection();
           handleMobileSearch();
           return;
@@ -3318,6 +3418,7 @@ export const WorkspaceApp = ({
     handleCreateNotebook,
     handleCreateMemo,
     handleGlobalSearch,
+    treeListVisible,
     handleMobileSearch,
     shortcutSettings,
     isDesktop,
@@ -3373,7 +3474,7 @@ export const WorkspaceApp = ({
     event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
     const startX = event.clientX;
-    const startWidth = rightView === "editor" ? editorPaneWidths.sidebar : notebookSidebarWidth;
+    const startWidth = rightView === "editor" && !treeLayout ? editorPaneWidths.sidebar : notebookSidebarWidth;
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
       setNotebookSidebarWidth(startWidth + moveEvent.clientX - startX);
@@ -3400,7 +3501,7 @@ export const WorkspaceApp = ({
     }
 
     const step = event.shiftKey ? 48 : 16;
-    const displayedWidth = rightView === "editor" ? editorPaneWidths.sidebar : notebookSidebarWidth;
+    const displayedWidth = rightView === "editor" && !treeLayout ? editorPaneWidths.sidebar : notebookSidebarWidth;
     let nextWidth: number | null = null;
 
     if (event.key === "ArrowLeft") {
@@ -3467,7 +3568,7 @@ export const WorkspaceApp = ({
     updateMemoListWidth(nextWidth);
   };
 
-  const shouldRenderRightPane = isDesktop || visibleActivePane === "editor";
+  const shouldRenderRightPane = !treeListVisible && (isDesktop || visibleActivePane === "editor");
   const rightPaneLoadingLabel =
     rightView === "settings"
       ? t("workspace.loading.settings")
@@ -3501,6 +3602,159 @@ export const WorkspaceApp = ({
       : isStandaloneRuntime
         ? t("workspace.pullToRefresh.pullNotes")
         : t("workspace.pullToRefresh.pullPage");
+  // Track the displayed note only. Cache refreshes and preview fetches do not count as visits.
+  const visitedId = treeLayout && rightView === "editor" && !treeListVisible && memoView === "notebook"
+    && selectedMemo?.id === selectedMemoId && !selectedMemo?.isDeleted ? selectedMemoId : null;
+  useEffect(() => {
+    if (!visitedId) return;
+    const at = Date.now();
+    setVisits(current => recordWebVisit(current, visitedId, at));
+  }, [visitedId, setVisits]);
+
+  const revealedMemo = useRef<{ id: string; notebookId: string } | null>(null);
+  useEffect(() => {
+    if (!treeLayout || memoView !== "notebook" || treeListVisible || !selectedMemo) {
+      revealedMemo.current = null;
+      return;
+    }
+    // Refreshing counts should not reopen a branch the user just collapsed.
+    const { id, notebookId } = selectedMemo;
+    if (revealedMemo.current?.id === id && revealedMemo.current.notebookId === notebookId) return;
+    if (!notebooks.some(notebook => notebook.id === notebookId)) return;
+    revealedMemo.current = { id, notebookId };
+    revealNotebook(notebooks, notebookId);
+  }, [treeLayout, treeListVisible, memoView, selectedMemo, notebooks, revealNotebook]);
+
+  useEffect(() => {
+    if (!treeLayout && !layoutChanged.current) return;
+    saveWebWorkspace(treeLayout && !treeListVisible && memoView === "notebook" ? selectedMemoId : null, selectedNotebookId);
+  }, [saveWebWorkspace, treeLayout, treeListVisible, memoView, selectedMemoId, selectedNotebookId]);
+
+  useEffect(() => {
+    if (treeLayout && activePane === "editor") setDrawerOpen(false);
+  }, [treeLayout, activePane, rightView, selectedMemoId, setDrawerOpen]);
+
+  const treeMemo = treeLayout && selectedMemo && memoView === "notebook" ? memoToSummary(selectedMemo) : null;
+  const renderTreeMemos = (notebookId: string, depth: number | "menu") => (
+    <NotebookTreeMemos key={notebookId} notebookId={notebookId} depth={depth}
+      repository={repository} notebooks={notebooks} scope={localDataScope}
+      sort={sessionSorts.get(notebookId) ?? readMemoSortPreference(notebookId, sessionSorts.get(null))}
+      selectedMemo={treeMemo}
+      selectedMemoId={!treeListVisible && memoView === "notebook" ? selectedMemoId : null}
+      onOpenMemo={handleOpenQuickSwitcherMemo}
+      onMoveMemo={(memoId, targetNotebookId) => moveMemosMutation.mutate({ memoIds: [memoId], notebookId: targetNotebookId })}
+      onDeleteMemo={memoId => deleteMemoMutation.mutate({ memoId, permanent: false })}
+      onTogglePin={memo => pinMemosMutation.mutate({ memoIds: [memo.id], isPinned: !memo.isPinned })} />
+  );
+
+  const layoutToolbar = treeLayout && <WebWorkspaceToolbar
+    showNavigation={!isDesktop || desktopNotebookSidebarCollapsed || desktopFocusModeActive}
+    onToggleNavigation={() => {
+      if (isDesktop) {
+        if (desktopFocusModeActive) updateDesktopFocusMode(false);
+        else setNotebookSidebarCollapsed(!notebookSidebarCollapsed);
+      } else setDrawerOpen(true);
+    }}
+    path={rightView === "editor" && memoView === "notebook" ? getNotebookPath(notebooks,
+      treeListVisible && webNotes ? selectedNotebook?.parentId ?? null : selectedMemo?.notebookId ?? selectedNotebookId) : []}
+    memo={treeListVisible ? null : treeMemo}
+    categoryNav={treeListVisible && home ? { category, categories, selectCategory: item => {
+      clearMemoSelection();
+      selectCategory(item);
+    } } : undefined}
+    title={treeListVisible && home ? t("webTree.allNotes")
+      : rightView === "editor" && !treeListVisible && selectedMemo ? getMemoDisplayTitle(selectedMemo.title, t("common.untitledMemo")) : ""}
+    notebooks={notebooks}
+    renderMemos={memoView === "notebook" ? renderTreeMemos : undefined}
+    rootLabel={rightView !== "editor" || webNotes ? "" : memoView === "trash" ? t("notebookPane.trash") : memoView === "shared" ? t("notebookPane.sharedWithMe") : selectedTag ? `#${selectedTag}` : t("webTree.allNotes")}
+  />;
+
+  const notebookPane = (
+    <Suspense fallback={<PaneLoadingFallback label={t("workspace.loading.notebooks")} />}>
+      <NotebookPane
+        notebooks={notebooks}
+        isLoading={notebooksQuery.isLoading}
+        authRequired={authRequired}
+        user={user}
+        selectedNotebookId={selectedNotebookId}
+        view={memoView}
+        canCreateMemo={canCreateMemo}
+        isCreatingMemo={createMemoMutation.isPending}
+        treeNavigation={treeLayout ? {
+          inboxId: defaultMemoNotebookId,
+          onCollapse: () => isDesktop ? setNotebookSidebarCollapsed(true) : setDrawerOpen(false),
+          searchShortcut: formatShortcutBinding(shortcutSettings.openQuickSwitcher),
+          onSearch: () => {
+            setDrawerOpen(false);
+            handleGlobalSearch();
+          },
+          expandedNotebookIds,
+          onOpenChange: setNotebookOpen,
+          onCreateMemo: notebookId => handleCreateMemo(undefined, notebookId),
+          renderMemos: renderTreeMemos,
+        } : undefined}
+        onSelect={handleSelectNotebook}
+        onCreateMemo={handleCreateMemo}
+        onCreateNotebook={handleCreateNotebook}
+        onRenameNotebook={handleRenameNotebook}
+        onImportMarkdown={notebookId => noteImport.open("markdown", notebookId)}
+        onEditNotebookAppearance={setAppearanceNotebook}
+        onDeleteNotebook={handleDeleteNotebook}
+        onMoveNotebook={handleMoveNotebook}
+        onMoveMemos={handleMoveDraggedMemos}
+        onBackToList={handleSelectAllMemos}
+        showSharedWithMe={sharedWithMeAvailable}
+        onOpenSharedWithMe={handleOpenSharedWithMe}
+        onLogout={onLogout}
+        isLoggingOut={isLoggingOut}
+        imageCompressionEnabled={imageCompressionEnabled}
+        onImageCompressionChange={setImageCompressionEnabled}
+        syncSummary={syncSummary}
+        isOnline={isOnline}
+        isSyncingQueuedChanges={isSyncingQueuedChanges}
+        onSyncQueuedChanges={() => void runQueuedSync()}
+        onDiscardConflicts={() => {
+          // Only a discard that ran changes what note windows show.
+          if (!isOnline) return;
+          void discardConflictsNow().then(
+            () => forwardSyncToNoteWindows(null),
+            (error) => console.error("Failed to discard sync conflicts", error),
+          );
+        }}
+        onOpenAssets={handleOpenAssets}
+        onOpenTags={handleOpenTags}
+        onOpenTodos={handleOpenTodos}
+        todosActive={rightView === "todos"}
+        todoBadgeCount={todoCounts.pending}
+        todoOverdueCount={todoCounts.overdue}
+        onOpenTemplates={handleOpenTemplates}
+        onOpenImport={() => noteImport.open(undefined, createMemoNotebookId ?? defaultMemoNotebookId ?? "")}
+        pluginHost={pluginHost}
+        onOpenPluginManager={handleOpenPluginManager}
+        onOpenSettings={handleOpenSettings}
+        onOpenTrash={() => {
+          setDrawerOpen(false);
+          clearPendingMemoSelection();
+          navigateWorkspaceTrash();
+          setMemoView("trash");
+          setSelectedTag(null);
+          setSelectedNotebookId(null);
+          setMobileBottomNavActive("home");
+          clearMemoSelection();
+          setSelectedMemoId(null);
+          setActivePane("memos");
+        }}
+        onEmptyTrash={handleEmptyTrash}
+        demoMode={demoMode}
+        onResetDemo={() => setDemoResetConfirmationOpen(true)}
+        isResettingDemo={resetDemoMutation.isPending}
+        collapsed={desktopNotebookSidebarCollapsed}
+        onToggleCollapsed={() => setNotebookSidebarCollapsed(!notebookSidebarCollapsed)}
+        collapseShortcutLabel={formatShortcutBinding(shortcutSettings.toggleSidebar)}
+      />
+    </Suspense>
+  );
+
   const showMobileSettingsNav = visibleActivePane === "editor" && rightView === "settings";
 
   return (
@@ -3598,7 +3852,17 @@ export const WorkspaceApp = ({
             <WeChatImportSetupNotice />
           </Suspense>
         )}
+        {treeLayout && !isDesktop && <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <DialogContent className="top-0 left-0 flex h-[100dvh] w-[min(85vw,22rem)] max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0" showCloseButton={false}>
+            <DialogTitle className="sr-only">{t("notebookPane.notebooks")}</DialogTitle>
+            <DialogDescription className="sr-only">{t("webTree.twoColumns")}</DialogDescription>
+            {notebookPane}
+          </DialogContent>
+        </Dialog>}
+        {treeLayout && !webNotes && isDesktop && memoSelectionModeActive && <div className="absolute right-0 top-10 z-40 max-h-[calc(100dvh-2.5rem)] overflow-auto">{memoSelectionActionBar}</div>}
         <main
+          data-tree-content={treeLayout ? (treeListVisible ? "list" : "editor") : undefined}
+          data-tree-sidebar-hidden={treeLayout && (desktopNotebookSidebarCollapsed || desktopFocusModeActive) ? "true" : undefined}
           className={cn(
             "edgeever-workspace-grid grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)]",
             desktopFocusModeActive
@@ -3606,11 +3870,12 @@ export const WorkspaceApp = ({
               : rightView === "editor"
                 ? "edgeever-workspace-grid--editor"
                 : "edgeever-workspace-grid--single-right",
-            !desktopFocusModeActive && desktopNotebookSidebarCollapsed && "edgeever-workspace-grid--sidebar-collapsed"
+            !desktopFocusModeActive && desktopNotebookSidebarCollapsed && "edgeever-workspace-grid--sidebar-collapsed",
+            treeLayout && "edgeever-workspace-grid--tree"
           )}
           style={{
             "--memo-list-width": `${editorPaneWidths.list}px`,
-            "--notebook-sidebar-expanded-width": `${isDesktop && rightView === "editor" ? editorPaneWidths.sidebar : notebookSidebarWidth}px`,
+            "--notebook-sidebar-expanded-width": `${isDesktop && rightView === "editor" && !treeLayout ? editorPaneWidths.sidebar : notebookSidebarWidth}px`,
           } as CSSProperties}
         >
           <aside
@@ -3624,85 +3889,15 @@ export const WorkspaceApp = ({
                   : "hidden lg:block"
             )}
           >
-            {(isDesktop || visibleActivePane === "notebooks") && (
-              <Suspense fallback={<PaneLoadingFallback label={t("workspace.loading.notebooks")} />}>
-                <NotebookPane
-                  notebooks={notebooks}
-                  isLoading={notebooksQuery.isLoading}
-                  authRequired={authRequired}
-                  user={user}
-                  selectedNotebookId={selectedNotebookId}
-                  view={memoView}
-                  canCreateMemo={canCreateMemo}
-                  isCreatingMemo={createMemoMutation.isPending}
-                  onSelect={handleSelectNotebook}
-                  onCreateMemo={handleCreateMemo}
-                  onCreateNotebook={handleCreateNotebook}
-                  onRenameNotebook={handleRenameNotebook}
-                  onImportMarkdown={notebookId => noteImport.open("markdown", notebookId)}
-                  onEditNotebookAppearance={setAppearanceNotebook}
-                  onDeleteNotebook={handleDeleteNotebook}
-                  onMoveNotebook={handleMoveNotebook}
-                  onMoveMemos={handleMoveDraggedMemos}
-                  onBackToList={handleSelectAllMemos}
-                  showSharedWithMe={sharedWithMeAvailable}
-                  onOpenSharedWithMe={handleOpenSharedWithMe}
-                  onLogout={onLogout}
-                  isLoggingOut={isLoggingOut}
-                  imageCompressionEnabled={imageCompressionEnabled}
-                  onImageCompressionChange={setImageCompressionEnabled}
-                  syncSummary={syncSummary}
-                  isOnline={isOnline}
-                  isSyncingQueuedChanges={isSyncingQueuedChanges}
-                  onSyncQueuedChanges={() => void runQueuedSync()}
-                  onDiscardConflicts={() => {
-                    // Only a discard that ran changes what note windows show.
-                    if (!isOnline) return;
-                    void discardConflictsNow().then(
-                      () => forwardSyncToNoteWindows(null),
-                      (error) => console.error("Failed to discard sync conflicts", error),
-                    );
-                  }}
-                  onOpenAssets={handleOpenAssets}
-                  onOpenTags={handleOpenTags}
-                  onOpenTodos={handleOpenTodos}
-                  todosActive={rightView === "todos"}
-                  todoBadgeCount={todoCounts.pending}
-                  todoOverdueCount={todoCounts.overdue}
-                  onOpenTemplates={handleOpenTemplates}
-                  onOpenImport={() => noteImport.open(undefined, createMemoNotebookId ?? defaultMemoNotebookId ?? "")}
-                  pluginHost={pluginHost}
-                  onOpenPluginManager={handleOpenPluginManager}
-                  onOpenSettings={handleOpenSettings}
-                  onOpenTrash={() => {
-                    clearPendingMemoSelection();
-                    navigateWorkspaceTrash();
-                    setMemoView("trash");
-                    setSelectedTag(null);
-                    setSelectedNotebookId(null);
-                    setMobileBottomNavActive("home");
-                    clearMemoSelection();
-                    setSelectedMemoId(null);
-                    setActivePane("memos");
-                  }}
-                  onEmptyTrash={handleEmptyTrash}
-                  demoMode={demoMode}
-                  onResetDemo={() => setDemoResetConfirmationOpen(true)}
-                  isResettingDemo={resetDemoMutation.isPending}
-                  collapsed={desktopNotebookSidebarCollapsed}
-                  onToggleCollapsed={() => setNotebookSidebarCollapsed(!notebookSidebarCollapsed)}
-                  collapseShortcutLabel={formatShortcutBinding(shortcutSettings.toggleSidebar)}
-                />
-              </Suspense>
-            )}
+            {(isDesktop || (!treeLayout && visibleActivePane === "notebooks")) && notebookPane}
             {!desktopNotebookSidebarCollapsed && (
               <div
                 className="absolute inset-y-0 right-0 z-20 hidden w-1.5 touch-none cursor-col-resize transition hover:bg-slate-300/70 focus-visible:bg-slate-400/80 focus-visible:outline-none lg:block"
                 role="separator"
                 aria-orientation="vertical"
                 aria-valuemin={MIN_NOTEBOOK_SIDEBAR_WIDTH_PX}
-                aria-valuemax={rightView === "editor" ? getEditorPaneWidths(viewportWidth, MAX_NOTEBOOK_SIDEBAR_WIDTH_PX, memoListWidth).sidebar : MAX_NOTEBOOK_SIDEBAR_WIDTH_PX}
-                aria-valuenow={rightView === "editor" ? editorPaneWidths.sidebar : notebookSidebarWidth}
+                aria-valuemax={rightView === "editor" && !treeLayout ? getEditorPaneWidths(viewportWidth, MAX_NOTEBOOK_SIDEBAR_WIDTH_PX, memoListWidth).sidebar : MAX_NOTEBOOK_SIDEBAR_WIDTH_PX}
+                aria-valuenow={rightView === "editor" && !treeLayout ? editorPaneWidths.sidebar : notebookSidebarWidth}
                 aria-label={t("workspaceDialogs.resizeNotebookSidebar")}
                 tabIndex={0}
                 onDoubleClick={resetNotebookSidebarWidth}
@@ -3711,7 +3906,7 @@ export const WorkspaceApp = ({
               />
             )}
           </aside>
-
+          {layoutToolbar}
           <section
             className={cn(
               "edgeever-workspace-memo-list relative min-w-0 overflow-hidden border-r",
@@ -3723,6 +3918,17 @@ export const WorkspaceApp = ({
             )}
           >
             <MemoListPane
+              webNotes={webNotes ? {
+                visible: treeListVisible,
+                scope: preferenceScope,
+                visits,
+                sorts,
+                setSorts: next => setCategories(categories.map(item => item === category ? { ...item, sorts: next } : item)),
+                category, categories, setCategories: updateCategories, selectCategory,
+                visited: categoryQuery?.visited,
+                removeVisits,
+                clearVisits: () => setVisits([]),
+              } : undefined}
               notebook={selectedTag ? null : selectedNotebook}
               selectedTag={selectedTag}
               notebooks={notebooks}
@@ -3761,7 +3967,7 @@ export const WorkspaceApp = ({
               isDeleting={deleteMemosMutation.isPending || deleteMemoMutation.isPending}
               multiSelectKeyDown={multiSelectKeyDown}
               onRetry={() => void memosQuery.refetch()}
-              onOpenNotebookPicker={() => setMobileNotebookPickerOpen(true)}
+              onOpenNotebookPicker={() => treeLayout ? setDrawerOpen(true) : setMobileNotebookPickerOpen(true)}
               onSearch={handleSearchChange}
               onCancelMobileSearch={handleCancelMobileSearch}
               onCreateMemo={handleCreateMemo}
@@ -3790,6 +3996,7 @@ export const WorkspaceApp = ({
               onBackFromTrash={() => handleSelectAllMemos(false)}
               onClearTag={() => handleSelectAllMemos(false)}
               onOpenMemo={(memoId) => {
+                if (webNotes) clearMemoSelection();
                 focusDetachedMemo(memoId);
                 clearPendingMemoSelection();
                 if (shouldNavigateHomeWhenOpeningMemo(memoView)) {
@@ -3904,6 +4111,15 @@ export const WorkspaceApp = ({
                 <m.div key={rightView} className="h-full min-h-0 min-w-0" {...paneEnterMotion}>
                   {rightView === "settings" ? (
                     <SettingsPane
+                    workspaceLayout={window.edgeeverDesktop?.isAvailable ? undefined : {
+                      value: webLayout,
+                      onChange: layout => {
+                        layoutChanged.current = true;
+                        setWebLayout(layout);
+                        setNotebookSidebarCollapsed(false);
+                        setDesktopFocusMode(false);
+                      },
+                    }}
                     onOpenExecutionCenter={handleOpenExecutionCenter}
                     onClose={handleCloseSettings}
                     onOpenTemplates={handleOpenTemplates}
@@ -4156,6 +4372,7 @@ export const WorkspaceApp = ({
                         />
                       ) : selectedMemo && selectedTableNote ? (
                         <TableEditorPane
+                          scope={preferenceScope}
                           key={selectedMemo.id}
                           memo={selectedMemo}
                           notebooks={notebooks}
@@ -4466,7 +4683,7 @@ export const WorkspaceApp = ({
           />
         </Suspense>
       )}
-      {(visibleActivePane !== "editor" || showMobileSettingsNav) && !memoSelectionModeActive && (
+      {!treeLayout && (visibleActivePane !== "editor" || showMobileSettingsNav) && !memoSelectionModeActive && (
         <MobileBottomNav
           activeItem={mobileBottomNavActive}
           canCreateMemo={canCreateMemo && memoView === "notebook"}

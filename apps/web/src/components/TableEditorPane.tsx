@@ -1,3 +1,4 @@
+import { gridCell, TableGrid, VirtualRowGap } from "./TableGrid";
 import { TableSelect, TableOption } from "./TableSelect";
 import { DatePicker } from "./ui/date-picker";
 import { tableSyncBase } from "@/lib/table-sync";
@@ -73,6 +74,7 @@ import { resolveSafeTableUrl } from "@/lib/table-url";
 import type { EdgeEverRepository } from "@/lib/repository";
 
 type TableEditorPaneProps = {
+  scope: string;
   memo: MemoDetail;
   notebooks: Notebook[];
   repository: EdgeEverRepository;
@@ -109,13 +111,6 @@ const isSameDraft = (left: TableDraft | null, right: TableDraft) =>
 
 const TABLE_ROW_ESTIMATE = 41;
 const TABLE_ROW_OVERSCAN = 6;
-const TABLE_FIELD_WIDTH = 160;
-const TABLE_ATTACHMENT_WIDTH = 240;
-const TABLE_ACTION_WIDTH = 48;
-
-const VirtualRowGap = ({ height, columns }: { height: number; columns: number }) =>
-  height > 0 ? <tr aria-hidden="true"><td colSpan={columns} style={{ height }} /></tr> : null;
-
 const viewSelectionKey = (id: string) => `edgeever.table-view.v1:${id}`;
 const readTableViewSelection = (id: string) => {
   try { return window.localStorage.getItem(viewSelectionKey(id)); } catch { return null; }
@@ -161,17 +156,16 @@ const FieldHeader = ({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <IconTooltip label={t("structuredTable.editField", { name: field.name })}><DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm"
           type="button"
-          className="flex w-full min-w-36 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
+          className="size-7 shrink-0 p-0"
           aria-label={t("structuredTable.editField", { name: field.name })}
           disabled={readOnly}
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate">{field.name}</span>
         </Button>
-      </DropdownMenuTrigger>
+      </DropdownMenuTrigger></IconTooltip>
       <DropdownMenuContent align="start" className="w-64 space-y-2 p-2">
         <label className="block space-y-1 text-xs text-slate-500">
           <span>{t("structuredTable.fieldName")}</span>
@@ -304,7 +298,7 @@ const AttachmentCell = ({
   };
 
   return (
-    <div className="flex min-w-36 flex-col gap-1 px-2">
+    <div className="flex min-w-0 flex-col gap-1 px-2">
       {items.map((item) => {
         const href = toDesktopResourceUrl(tableAttachmentUrl(item.resourceId));
         const image = isImageAttachment(item);
@@ -491,7 +485,7 @@ const RecordCell = ({
     const safeUrl = field.type === "url" ? resolveSafeTableUrl(text) : null;
     if (safeUrl) {
       return (
-        <div className="group/url-cell flex h-8 w-full min-w-36 items-center gap-1 px-2">
+        <div className="group/url-cell flex h-8 w-full min-w-0 items-center gap-1 px-2">
           <Tooltip>
             <TooltipTrigger asChild>
               <a
@@ -530,7 +524,7 @@ const RecordCell = ({
     return (
       <Button variant="ghost" size="sm"
         type="button"
-        className="block h-8 w-full min-w-36 truncate rounded-md px-2 text-left text-sm text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:hover:bg-transparent"
+        className="block h-8 w-full min-w-0 truncate rounded-md px-2 text-left text-sm text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:hover:bg-transparent"
         disabled={readOnly}
         onClick={() => onEdit({ recordId: record.id, fieldId: field.id })}
       >
@@ -541,7 +535,7 @@ const RecordCell = ({
   return (
     <Input
       autoFocus
-      className={`${controlClassName} w-full min-w-36`}
+      className={`${controlClassName} w-full min-w-0`}
       type={field.type === "number" ? "number" : field.type === "url" ? "url" : "text"}
       value={draft}
       aria-label={field.name}
@@ -562,6 +556,7 @@ const RecordCell = ({
 };
 
 export const TableEditorPane = ({
+  scope,
   memo,
   notebooks,
   repository,
@@ -854,9 +849,6 @@ export const TableEditorPane = ({
     useAnimationFrameWithResizeObserver: true,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
-  const fieldWidths = useMemo(() => (document?.fields ?? []).map(
-    (field) => field.type === "attachment" ? TABLE_ATTACHMENT_WIDTH : TABLE_FIELD_WIDTH,
-  ), [document?.fields]);
   const assistantMarkdown = aiAssistantOpen && document ? markdownFor(document).markdown : memo.contentMarkdown;
   const assistantLauncher = !readOnly && !aiAssistantOpen ? (
     <IconTooltip
@@ -1189,29 +1181,18 @@ export const TableEditorPane = ({
         {activeView.layout ? <TableLayout key={activeView.id} layout={activeView.layout} fields={document.fields}
           records={visibleRecords} readOnly={readOnly || Object.hasOwn(document.computed ?? {}, activeView.layout.fieldId)}
           onMove={(id, value) => editRecord(table => updateTableCell(table, id, activeView.layout!.fieldId, value))} /> : <>
-        <table
-          className="min-w-full table-fixed border-separate border-spacing-0"
-          style={{ width: fieldWidths.reduce((sum, width) => sum + width, TABLE_ACTION_WIDTH) }}
-          aria-rowcount={rows.length + 1}
-        >
-          <colgroup>
-            {document.fields.map((field, index) => <col key={field.id} style={{ width: fieldWidths[index] }} />)}
-            <col style={{ width: TABLE_ACTION_WIDTH }} />
-          </colgroup>
-          <thead className="sticky top-0 z-10 bg-card">
-            <tr>
-              {document.fields.map((field) => (
-                <th key={field.id} scope="col" className="border-b border-slate-200 bg-muted/40 px-2 py-1 text-left font-medium">
-                  <FieldHeader document={document} field={field} readOnly={readOnly} onChange={next => {
-                    if (next.schemaVersion === document.schemaVersion) changeDocument(next);
-                    else void commitDefinition(next, activeView.id).catch(error => setEditError(String(error)));
-                  }} />
-                </th>
-              ))}
-              <th scope="col" className="border-b border-slate-200 bg-muted/40" />
-            </tr>
-          </thead>
-          <tbody
+        <TableGrid key={activeView.id} storageKey={`edgeever.table-columns:${scope}:memo:${memo.id}:${activeView.id}`}
+          fields={document.fields} sorts={activeView.sorts} rowCount={rows.length}
+          onSort={readOnly ? undefined : sorts => {
+            const next = views.map(view => view.id === activeView.id ? { ...view, sorts } : view);
+            void commitDefinition(saveTableViews(document, next), activeView.id).catch(error => setEditError(String(error)));
+          }}
+          renderField={field => <FieldHeader document={document} field={field} readOnly={readOnly} onChange={next => {
+            if (next.schemaVersion === document.schemaVersion) changeDocument(next);
+            else void commitDefinition(next, activeView.id).catch(error => setEditError(String(error)));
+          }} />}>
+          {columns => (
+        <tbody
             onFocus={(event) => {
               setFocusedRecordId(event.target.closest<HTMLTableRowElement>("tr[data-record-id]")?.dataset.recordId ?? null);
             }}
@@ -1223,7 +1204,7 @@ export const TableEditorPane = ({
               const row = rows[item.index]!;
               return (
                 <Fragment key={item.key}>
-                  <VirtualRowGap height={item.start - (virtualRows[index - 1]?.end ?? 0)} columns={fieldWidths.length + 1} />
+                  <VirtualRowGap height={item.start - (virtualRows[index - 1]?.end ?? 0)} columns={columns.length + 1} />
                   <tr
                     ref={rowVirtualizer.measureElement}
                     data-index={item.index}
@@ -1231,22 +1212,23 @@ export const TableEditorPane = ({
                     aria-rowindex={item.index + 2}
                     className="hover:bg-muted/25"
                   >
-                    {document.fields.map((field) => (
-                      <td key={field.id} className="border-b border-border/70 px-2 py-1 align-top">
+                    {columns.map((field) => (
+                      <td key={field.id} className={gridCell}>
                         {renderRecordCell(field, row)}
                       </td>
                     ))}
-                    <td className="border-b border-border/70 px-2 py-1 align-top">{renderRecordActions(row.id)}</td>
+                    <td className={gridCell}>{renderRecordActions(row.id)}</td>
                   </tr>
                 </Fragment>
               );
             })}
             <VirtualRowGap
               height={rowVirtualizer.getTotalSize() - (virtualRows.at(-1)?.end ?? 0)}
-              columns={fieldWidths.length + 1}
+              columns={columns.length + 1}
             />
           </tbody>
-        </table>
+          )}
+        </TableGrid>
         </>}
         {visibleRecords.length === 0 ? (
           <p className="px-4 py-8 text-sm text-slate-500">{filtered ? t("structuredTable.noMatches") : t("structuredTable.empty")}</p>

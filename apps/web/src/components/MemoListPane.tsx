@@ -1,10 +1,14 @@
+import { TableGrid, VirtualRowGap } from "./TableGrid";
+import type { TableField } from "@edgeever/shared";
 import {
+  Fragment,
   lazy,
   Suspense,
   useState,
   useMemo,
   useRef,
   useEffect,
+  useLayoutEffect,
   useCallback,
   type MouseEvent,
   type DragEvent as ReactDragEvent,
@@ -22,6 +26,14 @@ import {
   ChevronLeft,
   ChevronDown,
   Search,
+  ArrowUpDown,
+  ListFilter,
+  CalendarDays,
+  History,
+  Type,
+  FileType,
+  AlignLeft,
+  Plus,
   MoreHorizontal,
   Tag,
   Trash2,
@@ -63,6 +75,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { WebCategories, type WebNotesOptions } from "./WebCategories";
+import { getNotebookPath } from "@/hooks/useWebWorkspaceLayout";
 import { MemoCard } from "./MemoCard";
 import { preopenNotePrintWindow } from "@/lib/note-print-window";
 import { MemoNotebookSites } from "./MemoNotebookSites";
@@ -72,7 +86,7 @@ const WeChatCopyProgress = lazy(() =>
 );
 import { cn } from "@/lib/utils";
 import { WORKSPACE_PAGE_TITLE_CLASSNAME } from "@/lib/workspace-ui";
-import type { Notebook, MemoSummary, SharedWithMeMemoSummary, SharedWithMeNotebook } from "@edgeever/shared";
+import type { NoteCreateKind, Notebook, MemoSummary, SharedWithMeMemoSummary, SharedWithMeNotebook } from "@edgeever/shared";
 import { toggleMobileMemoFilterMode } from "@edgeever/shared/mobile-ui";
 import type {
   MemoFilterMode,
@@ -104,6 +118,8 @@ import {
 } from "@/lib/memo-list-virtual";
 
 const isDesktopViewport = () => window.matchMedia("(min-width: 1024px)").matches;
+
+const CreateMemoTypeItems = lazy(() => import("./NotebookPane").then(module => ({ default: module.CreateMemoTypeItems })));
 
 const MobileListActionsSheet = lazy(() =>
   import("./MemoListMobileSheets").then((module) => ({ default: module.MobileListActionsSheet }))
@@ -353,6 +369,7 @@ const MobileSelectionActionBar = ({
 };
 
 export const MemoListPane = ({
+  webNotes,
   notebooks,
   notebook,
   selectedTag,
@@ -430,6 +447,7 @@ export const MemoListPane = ({
   onSelectSharedNotebook,
   isOnline = true,
 }: {
+  webNotes?: WebNotesOptions;
   isLoading: boolean;
   isRefreshing: boolean;
   isError: boolean;
@@ -492,7 +510,7 @@ export const MemoListPane = ({
   onBackFromTrash: () => void;
   onClearTag: () => void;
   onSyncMemos: () => void;
-  onCreateMemo: () => void;
+  onCreateMemo: (kind?: NoteCreateKind) => void;
   onImportMarkdownFiles: (files: File[]) => void;
   isSyncingMemos: boolean;
   canSyncMemos: boolean;
@@ -535,6 +553,21 @@ export const MemoListPane = ({
   const wechatCopyNoticeTimerRef = useRef<number | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
 
+  const homeGrid = webNotes && !notebook ? webNotes : undefined;
+  const homeIcons = { title: Type, notebook: Folder, tags: Tag, updated: CalendarDays, created: CalendarDays,
+    visited: History, kind: FileType, pinned: Star, excerpt: AlignLeft };
+  const homeFields: (TableField & { id: keyof typeof homeIcons })[] = [
+    { id: "title", type: "text", name: t("webTree.title") },
+    { id: "notebook", type: "text", name: t("webTree.notebook") },
+    { id: "tags", type: "text", name: t("memoList.tags") },
+    { id: "updated", type: "datetime", name: t("webTree.updated") },
+    { id: "created", type: "datetime", name: t("webTree.created") },
+    { id: "visited", type: "datetime", name: t("webTree.visited") },
+    { id: "kind", type: "text", name: t("webTree.kind") },
+    { id: "pinned", type: "checkbox", name: t("webTree.pinned") },
+    { id: "excerpt", type: "text", name: t("webTree.excerpt") },
+  ];
+  const visitTimes = useMemo(() => new Map(homeGrid?.visits.map(visit => [visit.id, visit.at])), [homeGrid?.visits]);
   const filterOptions = useMemo(() => getMemoFilterOptions(t), [t]);
   const memoSortOptions = useMemo(() => getMemoSortOptions(t), [t]);
   const mobileFilterOptions = useMemo(() => filterOptions.filter((option: any) => option.value !== "all"), [filterOptions]);
@@ -563,10 +596,14 @@ export const MemoListPane = ({
   }, []);
   const memoListVirtualizer = useVirtualizer({
     count: memos.length,
+    // A Web list can restore its scroll position during layout.
+    useFlushSync: !webNotes,
+    // A hidden list has zero-height DOM rows. Preserve their sizes until the editor closes.
+    useCachedMeasurements: webNotes?.visible === false,
     getScrollElement: () => listScrollElement,
-    estimateSize: () => estimateMemoListItemSize(listDensity, isDesktopList, showCompactDescription),
+    estimateSize: () => webNotes ? 45 : estimateMemoListItemSize(listDensity, isDesktopList, showCompactDescription),
     overscan: MEMO_LIST_VIRTUAL_OVERSCAN,
-    gap: isDesktopList ? 0 : MEMO_LIST_MOBILE_ITEM_GAP_PX,
+    gap: webNotes || isDesktopList ? 0 : MEMO_LIST_MOBILE_ITEM_GAP_PX,
     getItemKey: (index) => memos[index]?.id ?? index,
   });
 
@@ -766,7 +803,7 @@ export const MemoListPane = ({
   }, [isDesktopList, listDensity, showCompactDescription, memoListVirtualizer]);
 
   useEffect(() => {
-    if (!hasMoreMemos || isLoadingMoreMemos) {
+    if (webNotes?.visible === false || !hasMoreMemos || isLoadingMoreMemos) {
       return;
     }
 
@@ -786,9 +823,20 @@ export const MemoListPane = ({
     handleScroll();
     scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
     return () => scrollContainer.removeEventListener("scroll", handleScroll);
-  }, [hasMoreMemos, isLoadingMoreMemos, onLoadMoreMemos]);
+  }, [hasMoreMemos, isLoadingMoreMemos, onLoadMoreMemos, webNotes?.visible]);
+
+  const positions = useRef(new Map<string | null, { query: string; offset: number; left: number }>());
+  const listKey = notebook?.id ?? (webNotes ? `category:${webNotes.category.id}` : null);
+  const listQuery = JSON.stringify([search, filterMode, sortMode, notebook ? null : webNotes?.category.rules, !notebook && webNotes?.category.any, homeGrid?.sorts]);
+  useLayoutEffect(() => {
+    if (!webNotes?.visible || isLoading) return;
+    const saved = positions.current.get(listKey);
+    listScrollRef.current!.scrollTop = saved?.query === listQuery ? saved.offset : 0;
+    listScrollRef.current!.scrollLeft = saved?.left ?? 0;
+  }, [webNotes?.visible, isLoading, listKey, listQuery]);
 
   useEffect(() => {
+    if (webNotes) return;
     const scrollContainer = listScrollRef.current;
     if (!scrollContainer) {
       return;
@@ -802,7 +850,7 @@ export const MemoListPane = ({
     }, 0);
 
     return () => window.clearTimeout(resetSkipTimer);
-  }, [filterMode, notebook?.id, search, sortMode, view]);
+  }, [filterMode, notebook?.id, search, sortMode, view, Boolean(webNotes)]);
 
   useEffect(() => {
     if (!selectionMode || selectedMemoIds.size === 0) {
@@ -825,7 +873,7 @@ export const MemoListPane = ({
   }, [onClearSelection, onReplaceSelection, selectedMemoIds, selectionMode, visibleMemoIds]);
 
   useEffect(() => {
-    if (!selectedMemoId || !visibleMemoIds.includes(selectedMemoId) || !isDesktopViewport()) {
+    if (webNotes || !selectedMemoId || !visibleMemoIds.includes(selectedMemoId) || !isDesktopViewport()) {
       return;
     }
 
@@ -845,13 +893,13 @@ export const MemoListPane = ({
     }
 
     memoListVirtualizer.scrollToIndex(selectedIndex, { align: "auto" });
-  }, [memoListVirtualizer, selectedMemoId, visibleMemoIds]);
+  }, [memoListVirtualizer, selectedMemoId, visibleMemoIds, Boolean(webNotes)]);
 
   useEffect(() => {
     const wasSelectionMode = previousSelectionModeRef.current;
     previousSelectionModeRef.current = selectionMode;
 
-    if (!wasSelectionMode || selectionMode || !isDesktopViewport()) {
+    if (webNotes || !wasSelectionMode || selectionMode || !isDesktopViewport()) {
       return;
     }
 
@@ -915,6 +963,10 @@ export const MemoListPane = ({
       const start = Math.min(currentIndex, anchorIndex);
       const end = Math.max(currentIndex, anchorIndex);
       onToggleMemo(memoId, visibleMemoIds.slice(start, end + 1));
+    } else if (webNotes && selectedMemoIds.size === 1 && selectedMemoIds.has(memoId)) {
+      onClearSelection();
+      setLastSelectedMemoId(null);
+      return;
     } else {
       onToggleMemo(memoId);
     }
@@ -971,7 +1023,7 @@ export const MemoListPane = ({
   };
 
   const handleOpenMemoKeyboardContextMenu = (memo: MemoSummary, target: HTMLElement) => {
-    if (!isDesktopViewport()) {
+    if (!webNotes && !isDesktopViewport()) {
       return;
     }
 
@@ -1025,13 +1077,13 @@ export const MemoListPane = ({
   };
 
   const handleListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!isDesktopViewport()) {
+    if (!isDesktopViewport() && !(webNotes && event.key === "Escape")) {
       return;
     }
 
     const target = event.target instanceof HTMLElement ? event.target : null;
 
-    if (target?.closest("input, textarea, select, [contenteditable='true']")) {
+    if (target?.closest("input, textarea, select, [contenteditable='true']") && !(webNotes && target.matches("input[type=checkbox]"))) {
       return;
     }
 
@@ -1077,10 +1129,44 @@ export const MemoListPane = ({
     }
   };
 
+  const renderMemo = (memo: MemoSummary, index: number, fields?: TableField[]) => (
+    <MemoCard
+      grid={fields ? { fields, index, measure: memoListVirtualizer.measureElement, visitedAt: visitTimes.get(memo.id) } : undefined}
+      notebookPath={webNotes ? getNotebookPath(notebooks, memo.notebookId).map(item => item.name).join(" / ") : undefined}
+      memo={memo}
+      selected={memo.id === selectedMemoId}
+      checked={selectedMemoIds.has(memo.id)}
+      dragMemoIds={selectedMemoIds.has(memo.id) ? Array.from(selectedMemoIds) : [memo.id]}
+      isLast={index === memos.length - 1}
+      isTrashView={view === "trash"}
+      readOnlyShared={view === "shared"}
+      sharedOwnerLabel={
+        view === "shared" && "owner" in memo
+          ? ((memo as SharedWithMeMemoSummary).owner.displayName || (memo as SharedWithMeMemoSummary).owner.username)
+          : null
+      }
+      selectionMode={selectionMode}
+      listDensity={listDensity}
+      showCompactDescription={showCompactDescription}
+      sortMode={view === "trash" ? "updated-desc" : sortMode}
+      multiSelectKeyDown={multiSelectKeyDown}
+      onOpen={() => onOpenMemo(memo.id)}
+      onPrefetch={onPrefetchMemo ? () => onPrefetchMemo(memo.id) : undefined}
+      onRestore={() => onRestoreMemo(memo.id)}
+      onDelete={() => onDeleteMemo(memo.id)}
+      onOpenContextMenu={(event) => handleOpenMemoContextMenu(memo, event)}
+      onOpenSelectionContextMenu={(event) => handleOpenSelectionContextMenu(memo, event)}
+      onOpenSelectionKeyboardContextMenu={() => handleOpenSelectionKeyboardContextMenu(memo)}
+      onOpenKeyboardContextMenu={(target) => handleOpenMemoKeyboardContextMenu(memo, target)}
+      onToggle={(event) => handleToggleMemo(memo.id, event)}
+    />
+  );
+  const virtualItems = memoListVirtualizer.getVirtualItems();
   return (
     <div
       ref={listRootRef}
-      className="relative flex h-full min-h-0 flex-col outline-none"
+      data-web-notes={webNotes ? notebook?.id ?? "all" : undefined}
+      className={cn("relative flex h-full min-h-0 flex-col outline-none", homeGrid ? "bg-card" : webNotes && "bg-[var(--workspace-editor)] px-4 sm:px-[5%]")}
       tabIndex={0}
       onKeyDown={handleListKeyDown}
       onDragEnter={handleFileDragEnter}
@@ -1097,6 +1183,120 @@ export const MemoListPane = ({
           </div>
         </div>
       )}
+      {webNotes ? (
+        <header className="min-h-0 overflow-y-auto text-slate-600">
+          {notebook && (
+            <div className="mb-5 flex items-center gap-3 pt-2">
+              <h1 className="flex min-w-0 flex-1 items-center gap-3 text-2xl font-semibold tracking-tight text-slate-950">
+                <Folder className="h-6 w-6 shrink-0" />
+                <span className="truncate">{listTitle}</span>
+                {!isLoading && !isError && <span className="text-sm font-normal tabular-nums text-slate-500">{totalMemoCount}</span>}
+              </h1>
+              <div className="flex overflow-hidden rounded-lg border border-[var(--workspace-divider)] bg-card">
+                <Button size="sm" variant="ghost" disabled={!canCreateMemo || isCreating} onClick={() => onCreateMemo()}>
+                  <Plus className="h-4 w-4" />{t("memoList.newMemo")}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon" variant="ghost" disabled={!canCreateMemo || isCreating} aria-label={t("diagram.createType")}>
+                      <ChevronDown className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <Suspense fallback={null}><CreateMemoTypeItems onCreateMemo={onCreateMemo} /></Suspense>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+          )}
+          {selectionMode ? (
+            <div data-memo-selection-action-bar="inline" className={cn("flex h-20 flex-wrap items-center gap-1 border-b border-[var(--workspace-divider)] text-xs sm:h-10", homeGrid && "px-3")}>
+              <span className="w-full font-medium sm:mr-2 sm:w-auto">{selectionCountLabel}</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="ghost" disabled={!selectedMemoIds.size || isMoving || !moveNotebookOptions.length}>
+                    {t("memoList.move")}<ChevronDown className="h-3 w-3" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-auto">
+                  {moveNotebookOptions.map(book => <DropdownMenuItem key={book.id} onSelect={() => onMoveSelectedMemos(book.id)}>{book.selectLabel}</DropdownMenuItem>)}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" variant="ghost" disabled={!selectedMemoIds.size || isPinning} onClick={() => onPinSelectedMemos(selectedPinTarget)}>{selectionPinLabel}</Button>
+              <Button size="sm" variant="ghost" className="hidden lg:inline-flex" disabled={selectedMemoIds.size < 2 || isMerging} onClick={onMerge}>{t("memoList.mergeMemos")}</Button>
+              <Button size="sm" variant="ghost" className="hidden lg:inline-flex" disabled={!selectedMemoIds.size || isExporting} onClick={onExportSelectedMemos}>{t("workspace.selection.export")}</Button>
+              <Button size="sm" variant="ghost" className="hidden text-rose-600 lg:inline-flex" disabled={!selectedMemoIds.size || isDeleting} onClick={onDeleteSelectedMemos}>{t("common.delete")}</Button>
+              <DropdownMenu>
+                <IconTooltip label={t("memoList.bulkActions")}><DropdownMenuTrigger className="p-1 lg:hidden" aria-label={t("memoList.bulkActions")}><MoreHorizontal className="h-4 w-4" /></DropdownMenuTrigger></IconTooltip>
+                <DropdownMenuContent>
+                  <DropdownMenuItem disabled={selectedMemoIds.size < 2 || isMerging} onSelect={onMerge}>{t("memoList.mergeMemos")}</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!selectedMemoIds.size || isExporting} onSelect={onExportSelectedMemos}>{t("workspace.selection.export")}</DropdownMenuItem>
+                  <DropdownMenuItem className="text-rose-600" disabled={!selectedMemoIds.size || isDeleting} onSelect={onDeleteSelectedMemos}>{t("common.delete")}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <IconTooltip label={t("memoList.clearSelection")}><Button size="icon" variant="ghost" className="ml-auto" aria-label={t("memoList.clearSelection")} onClick={onClearSelection}><X className="h-4 w-4" /></Button></IconTooltip>
+            </div>
+          ) : (
+          <div className={cn("flex h-20 flex-col justify-between gap-x-3 border-b border-border text-xs sm:h-10 sm:flex-row sm:items-center", homeGrid && "bg-card px-3")}>
+            <div className={cn("flex min-w-0 items-center gap-2", homeGrid && "flex-1")}>
+              {notebook ? (["all", "pinned"] as const).map(tab => (
+                <button key={tab} type="button" aria-pressed={filterMode === tab} className={cn("h-10 shrink-0 border-b-2", filterMode === tab ? "border-slate-900 font-medium text-slate-950" : "border-transparent")}
+                  onClick={() => handleFilterModeChange(tab)}>{t(tab === "all" ? "options.memoFilter.all" : "webTree.pinned")}</button>
+              )) : <WebCategories fields={homeFields} options={webNotes} notebooks={moveNotebookOptions} filter={filterMode} onFilter={handleFilterModeChange} />}
+            </div>
+            <div className="flex min-w-0 items-center gap-1 py-1 sm:shrink-0">
+              {homeGrid && !isLoading && !isError && (
+                <span className="mr-2 shrink-0 tabular-nums text-slate-500">{t("webTree.noteCount", { count: totalMemoCount })}</span>
+              )}
+              <label className="flex min-w-0 items-center gap-2 rounded-md bg-workspace-hover px-2">
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <input type="search" ref={searchInputRef} className="h-8 w-40 min-w-0 bg-transparent sm:w-20 xl:w-40 outline-none" aria-label={t("memoList.searchPlaceholder")}
+                  placeholder={t("memoList.searchPlaceholder")} value={search} onChange={event => handleSearchChange(event.target.value)} />
+              </label>
+              {!homeGrid && <>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="ghost" aria-label={t("webTree.filter")}>
+                      <ListFilter className="h-4 w-4" />{filterMode === "all" ? t("webTree.filter") : activeFilterLabel}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {filterOptions.map(option => (
+                      <DropdownMenuCheckboxItem key={option.value} checked={filterMode === option.value} onSelect={() => handleFilterModeChange(option.value)}>
+                        {option.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="ghost" aria-label={t("webTree.sort")}>
+                      <ArrowUpDown className="h-4 w-4" /><span className="hidden sm:inline">{activeSortLabel}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {memoSortOptions.map(option => (
+                      <DropdownMenuCheckboxItem key={option.value} checked={sortMode === option.value} onSelect={() => onSortModeChange(option.value)}>
+                        {option.label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>}
+            </div>
+          </div>
+          )}
+          {!homeGrid && <div className="flex items-center gap-2 border-b border-[var(--workspace-divider)] text-xs text-slate-500">
+            <input type="checkbox" className="ml-1 h-4 w-4" aria-label={visibleSelectionToggleLabel} disabled={!canToggleVisibleMemoSelection}
+              checked={allVisibleMemosSelected} onChange={allVisibleMemosSelected ? onClearSelection : handleSelectAllVisibleMemos} />
+            <div className="web-notes-columns mr-9 min-h-9 flex-1">
+              <span>{t("webTree.name")}</span><span className="hidden sm:block">{t("webTree.notebook")}</span>
+              <span className="hidden lg:block">{t("memoList.tags")}</span>
+              <span>{t(webNotes.visited ? "webTree.visited" : sortMode.startsWith("created") ? "webTree.created" : "webTree.updated")}</span>
+            </div>
+          </div>}
+        </header>
+      ) : (
       <header className="border-b border-slate-200 bg-slate-50 px-4 pb-2 pt-[max(0.375rem,env(safe-area-inset-bottom))] lg:bg-transparent lg:py-3 lg:pt-3">
         {selectionMode ? (
           <div className="mb-3 flex h-10 min-w-0 items-center gap-3 lg:hidden">
@@ -1488,10 +1688,13 @@ export const MemoListPane = ({
           </div>
         ) : null}
       </header>
+      )}
 
       <div
         ref={setListScrollNode}
-        className="relative min-h-0 flex-1 overflow-y-auto p-3 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:px-2 lg:py-2 lg:pb-3 lg:[scrollbar-gutter:stable_both-edges]"
+        data-web-list-scroll={webNotes ? "" : undefined}
+        onScroll={webNotes?.visible ? event => positions.current.set(listKey, { query: listQuery, offset: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft }) : undefined}
+        className={webNotes ? cn("relative min-h-[min(25%,9rem)] flex-1 overflow-auto", !homeGrid && "pb-16") : "relative min-h-0 flex-1 overflow-y-auto p-3 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:px-2 lg:py-2 lg:pb-3 lg:[scrollbar-gutter:stable_both-edges]"}
       >
         {view === "shared" && !isOnline ? (
           <div className="rounded-md border border-dashed border-amber-300 bg-amber-50 px-4 py-9 text-center text-xs leading-5 text-amber-900">
@@ -1510,6 +1713,31 @@ export const MemoListPane = ({
               {t("memoList.retry")}
             </Button>
           </div>
+        ) : homeGrid ? (
+          <TableGrid key={homeGrid.category.id} storageKey={`edgeever.table-columns:${homeGrid.scope}:home:${homeGrid.category.id}`}
+            renderField={field => {
+              const Icon = homeIcons[field.id];
+              return <span className="flex size-7 shrink-0 items-center justify-center">
+                <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              </span>;
+            }}
+            fields={homeFields} rowCount={totalMemoCount} sorts={homeGrid.sorts} onSort={homeGrid.setSorts}
+            defaultHidden={["created", "kind", "pinned", "excerpt", homeGrid.visited ? "updated" : "visited"]}
+            selection={<input type="checkbox" className="ml-1 block h-4 w-4" aria-label={visibleSelectionToggleLabel}
+              disabled={!canToggleVisibleMemoSelection} checked={allVisibleMemosSelected} onChange={allVisibleMemosSelected ? onClearSelection : handleSelectAllVisibleMemos} />}>
+            {fields => <tbody>
+              {!memos.length && <tr><td colSpan={fields.length + 2} className="px-4 py-8 text-sm text-slate-500">
+                {t(hasListConstraint || homeGrid.category.id !== "all" ? "structuredTable.noMatches" : "structuredTable.empty")}
+              </td></tr>}
+              {virtualItems.map((item, i) => (
+                <Fragment key={item.key}>
+                  <VirtualRowGap height={item.start - (virtualItems[i - 1]?.end ?? 0)} columns={fields.length + 2} />
+                  {renderMemo(memos[item.index], item.index, fields)}
+                </Fragment>
+              ))}
+              <VirtualRowGap height={memoListVirtualizer.getTotalSize() - (virtualItems.at(-1)?.end ?? 0)} columns={fields.length + 2} />
+            </tbody>}
+          </TableGrid>
         ) : memos.length === 0 ? (
           <div className="rounded-md border border-dashed border-slate-300 bg-card px-4 py-9 text-center">
             <div className="text-sm font-semibold text-slate-800">
@@ -1534,7 +1762,7 @@ export const MemoListPane = ({
         ) : (
           <div className="lg:overflow-hidden">
             <div className="relative w-full" style={{ height: `${memoListVirtualizer.getTotalSize()}px` }}>
-              {memoListVirtualizer.getVirtualItems().map((virtualRow) => {
+              {virtualItems.map((virtualRow) => {
                 const memo = memos[virtualRow.index];
                 if (!memo) {
                   return null;
@@ -1548,34 +1776,7 @@ export const MemoListPane = ({
                     className="absolute left-0 top-0 w-full"
                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                   >
-                    <MemoCard
-                      memo={memo}
-                      selected={memo.id === selectedMemoId}
-                      checked={selectedMemoIds.has(memo.id)}
-                      dragMemoIds={selectedMemoIds.has(memo.id) ? Array.from(selectedMemoIds) : [memo.id]}
-                      isLast={virtualRow.index === memos.length - 1}
-                      isTrashView={view === "trash"}
-                      readOnlyShared={view === "shared"}
-                      sharedOwnerLabel={
-                        view === "shared" && "owner" in memo
-                          ? ((memo as SharedWithMeMemoSummary).owner.displayName || (memo as SharedWithMeMemoSummary).owner.username)
-                          : null
-                      }
-                      selectionMode={selectionMode}
-                      listDensity={listDensity}
-                      showCompactDescription={showCompactDescription}
-                      sortMode={view === "trash" ? "updated-desc" : sortMode}
-                      multiSelectKeyDown={multiSelectKeyDown}
-                      onOpen={() => onOpenMemo(memo.id)}
-                      onPrefetch={onPrefetchMemo ? () => onPrefetchMemo(memo.id) : undefined}
-                      onRestore={() => onRestoreMemo(memo.id)}
-                      onDelete={() => onDeleteMemo(memo.id)}
-                      onOpenContextMenu={(event) => handleOpenMemoContextMenu(memo, event)}
-                      onOpenSelectionContextMenu={(event) => handleOpenSelectionContextMenu(memo, event)}
-                      onOpenSelectionKeyboardContextMenu={() => handleOpenSelectionKeyboardContextMenu(memo)}
-                      onOpenKeyboardContextMenu={(target) => handleOpenMemoKeyboardContextMenu(memo, target)}
-                      onToggle={(event) => handleToggleMemo(memo.id, event)}
-                    />
+                    {renderMemo(memo, virtualRow.index)}
                   </div>
                 );
               })}
@@ -1609,6 +1810,10 @@ export const MemoListPane = ({
               className="max-h-[min(calc(100dvh-1.5rem),var(--radix-dropdown-menu-content-available-height))] w-56 max-w-[calc(100vw-1.5rem)] overflow-y-auto bg-card border border-slate-200 rounded-md py-1 shadow-md duration-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
               data-memo-actions-menu
             >
+              {webNotes?.visited && <DropdownMenuItem onSelect={() => {
+                webNotes.removeVisits([memoContextMenu.memo.id]);
+                setMemoContextMenu(null);
+              }}>{t("webTree.removeRecent")}</DropdownMenuItem>}
               <DropdownMenuItem
                 className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-slate-700 hover:bg-slate-50 cursor-pointer outline-none"
                 onClick={() => {
@@ -1823,7 +2028,7 @@ export const MemoListPane = ({
         </ClipboardCopyNotice>
       )}
 
-      {selectionMode && (
+      {!webNotes && selectionMode && (
         <MobileSelectionActionBar
           canDelete={selectedMemoIds.size > 0 && !isDeleting}
           canMove={selectedMemoIds.size > 0 && view !== "trash" && notebooks.length > 0 && !isMoving}

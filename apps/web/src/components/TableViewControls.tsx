@@ -1,7 +1,8 @@
 import { TableSelect, TableOption } from "./TableSelect";
 import { DatePicker } from "./ui/date-picker";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowDownUp, ArrowUp, Filter, MoreHorizontal, Plus, Table2, X } from "lucide-react";
+import { useLayoutEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { IconTooltip } from "./editor/EditorPaneChrome";
+import { CalendarDays, Columns3, ArrowDown, ArrowDownUp, ArrowUp, Filter, MoreHorizontal, Plus, Table2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   createTableId, isValidTypedTableFilter, tableFilterNeedsValue, TABLE_VIEW_FILTER_LIMIT, TABLE_VIEW_OPERATORS,
@@ -141,14 +142,6 @@ function ViewDialog({ mode, fields, views, active, readOnly, onCommit, close, fo
   };
 
   const changeFilter = (id: number, rule: TableViewFilter) => setFilters((items) => items.map((item) => item.id === id ? { id, rule } : item));
-  const setSort = (index: number, rule: TableViewSort) => setSorts((items) => items.map((item, position) => position === index ? rule : item));
-  const moveSort = (index: number, delta: number) => setSorts((items) => {
-    const next = [...items];
-    const target = index + delta;
-    [next[index], next[target]] = [next[target]!, next[index]!];
-    return next;
-  });
-  const unusedSortField = fields.find((field) => !sorts.some((sort) => sort.fieldId === field.id));
   const title = mode === "filter" || mode === "sort" ? t(`structuredTable.${mode}`) : t(`structuredTable.views.${mode}`);
   return (
     <DialogContent className="w-[calc(100%-1.5rem)] max-w-2xl p-4 sm:p-6" showCloseButton={false}
@@ -219,36 +212,7 @@ function ViewDialog({ mode, fields, views, active, readOnly, onCommit, close, fo
           </fieldset>
         )}
         {mode === "sort" && (
-          <fieldset className="grid min-w-0 gap-2" disabled={readOnly}>
-            <div className="grid max-h-[45vh] gap-2 overflow-y-auto pr-1">
-              {sorts.map((rule, index) => {
-                const optionOrder = byId.get(rule.fieldId)?.type === "select" && !rule.legacy;
-                return (
-                  <div key={rule.fieldId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.fieldName")} value={rule.fieldId}
-                      onValueChange={next => setSort(index, { fieldId: next, direction: rule.direction })}>
-                      {fields.filter((field) => field.id === rule.fieldId || !sorts.some((sort) => sort.fieldId === field.id))
-                        .map((field) => <TableOption key={field.id} value={field.id}>{field.name}</TableOption>)}
-                    </TableSelect>
-                    <TableSelect className={selectClass} aria-label={t("structuredTable.views.direction")} value={rule.direction}
-                      onValueChange={next => setSort(index, { ...rule, direction: next === "desc" ? "desc" : "asc" })}>
-                      <TableOption value="asc">{t(optionOrder ? "structuredTable.views.optionOrder" : "structuredTable.ascending")}</TableOption>
-                      <TableOption value="desc">{t(optionOrder ? "structuredTable.views.reverseOptionOrder" : "structuredTable.descending")}</TableOption>
-                    </TableSelect>
-                    <div className="flex">
-                      <IconAction label={t("structuredTable.views.moveUp")} disabled={index === 0} onClick={() => moveSort(index, -1)}><ArrowUp className="size-4" /></IconAction>
-                      <IconAction label={t("structuredTable.views.moveDown")} disabled={index === sorts.length - 1} onClick={() => moveSort(index, 1)}><ArrowDown className="size-4" /></IconAction>
-                      <IconAction label={t("structuredTable.views.removeRule")} onClick={() => setSorts((items) => items.filter((item) => item.fieldId !== rule.fieldId))}><X className="size-4" /></IconAction>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={!unusedSortField}
-              onClick={() => { if (unusedSortField) setSorts((items) => [...items, { fieldId: unusedSortField.id, direction: "asc" }]); }}>
-              <Plus className="size-4" /> {t("structuredTable.views.addSort")}
-            </Button>
-          </fieldset>
+          <TableSortRules fields={fields} sorts={sorts} setSorts={setSorts} readOnly={readOnly} />
         )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
@@ -262,65 +226,190 @@ function ViewDialog({ mode, fields, views, active, readOnly, onCommit, close, fo
   );
 }
 
+export function TableViewTabs<T extends { id: string }>({ items, active, label, icon, onSelect, onMove, fixed, onRename,
+  addLabel, onAdd, menuLabel, menu, visible = true }: {
+  items: T[];
+  active: T;
+  label: (item: T) => string;
+  icon: (item: T) => typeof Table2;
+  onSelect: (item: T) => void;
+  onMove?: (item: T, target: T) => void;
+  fixed?: string;
+  onRename?: (item: T) => void;
+  addLabel: string;
+  onAdd?: (button: HTMLButtonElement) => void;
+  menuLabel: string;
+  menu: (item: T, button: HTMLButtonElement | null) => ReactNode;
+  visible?: boolean;
+}) {
+  const { t } = useTranslation();
+  const selected = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [target, setTarget] = useState<T>();
+  const [drag, setDrag] = useState<T>();
+  useLayoutEffect(() => {
+    if (visible) selected.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active.id, visible]);
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]" role="group" aria-label={t("structuredTable.views.label")}>
+        {items.map(item => {
+          const Icon = icon(item);
+          const current = item.id === active.id;
+          const movable = Boolean(onMove && item.id !== fixed);
+          return (
+            <Button key={item.id} ref={current ? selected : undefined} type="button" variant="ghost" size="sm"
+              aria-pressed={current} draggable={movable}
+              onClick={() => onSelect(item)} onDoubleClick={() => onRename?.(item)}
+              onContextMenu={event => {
+                if (!onAdd) return;
+                event.preventDefault();
+                setTarget(item);
+              }}
+              onDragStart={event => { event.dataTransfer.setData("text/plain", label(item)); setDrag(item); }}
+              onDragEnd={() => setDrag(undefined)}
+              onDragOver={event => { if (movable && drag) event.preventDefault(); }}
+              onDrop={event => {
+                if (!movable || !drag || drag.id === item.id) return;
+                event.preventDefault();
+                onMove?.(drag, item);
+              }}
+              className="relative flex h-10 shrink-0 items-center gap-1.5 px-2.5 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-inset aria-pressed:font-medium aria-pressed:text-foreground">
+              <Icon aria-hidden="true" className="size-3.5" />
+              <span className="max-w-44 truncate">{label(item)}</span>
+              {current && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 bg-foreground" />}
+            </Button>
+          );
+        })}
+      </div>
+      {onAdd && <>
+        <IconTooltip label={addLabel}>
+          <Button type="button" variant="ghost" size="icon" aria-label={addLabel} onClick={event => onAdd(event.currentTarget)}>
+            <Plus className="size-4" />
+          </Button>
+        </IconTooltip>
+        <DropdownMenu open={Boolean(target)} onOpenChange={open => setTarget(open ? active : undefined)}>
+          <IconTooltip label={menuLabel}>
+            <DropdownMenuTrigger asChild>
+              <Button ref={menuButton} type="button" variant="ghost" size="icon" aria-label={menuLabel}>
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+          </IconTooltip>
+          <DropdownMenuContent align="end">{target && menu(target, menuButton.current)}</DropdownMenuContent>
+        </DropdownMenu>
+      </>}
+    </div>
+  );
+}
+
+export function TableToolButton({ tool, count, ...props }: React.ComponentProps<typeof Button> & {
+  tool: "filter" | "sort"; count: number;
+}) {
+  const { t } = useTranslation();
+  const Icon = tool === "filter" ? Filter : ArrowDownUp;
+  return (
+    <Button type="button" size="sm" variant={count ? "soft" : "ghost"} {...props}>
+      <Icon className="size-3.5" />{t(`structuredTable.${tool}`)}
+      {count > 0 && <span className="tabular-nums">{count}</span>}
+    </Button>
+  );
+}
+
 export function TableViewControls(props: Props) {
   const { t } = useTranslation();
-  const { views, active, readOnly, onSelect } = props;
+  const { views, active, readOnly, onSelect, onCommit } = props;
   const [mode, setMode] = useState<Mode | null>(null);
+  const [subject, setSubject] = useState(active);
+  const [moveError, setMoveError] = useState("");
   const opener = useRef<HTMLButtonElement | null>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const open = (next: Mode, button: HTMLButtonElement | null) => {
+  const open = (next: Mode, button: HTMLButtonElement | null, view = active) => {
     opener.current = button;
+    setSubject(view);
     setMode(next);
   };
+  const move = async (item: NamedTableView, target: NamedTableView) => {
+    const next = views.filter(view => view.id !== item.id);
+    next.splice(views.findIndex(view => view.id === target.id), 0, item);
+    setMoveError("");
+    try {
+      await onCommit(next, active.id);
+    } catch (error) {
+      setMoveError(String(error));
+    }
+  };
   return (
-    <Dialog open={mode !== null} onOpenChange={(open) => { if (!open) setMode(null); }}>
+    <Dialog open={mode !== null} onOpenChange={open => { if (!open) setMode(null); }}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label={t("structuredTable.views.label")}>
-            {views.map((view) => (
-              <Button variant="ghost" size="sm" type="button" key={view.id} aria-pressed={view.id === active.id} onClick={() => onSelect(view.id)}
-                className="flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground">
-                <Table2 aria-hidden="true" className="size-3.5" />
-                <span className="max-w-44 truncate">{view.name || t("structuredTable.views.default")}</span>
-              </Button>
-            ))}
-          </div>
-          {!readOnly && (
-            <>
-              <Button type="button" variant="ghost" size="icon" aria-label={t("structuredTable.views.new")}
-                onClick={(event) => open("new", event.currentTarget)}>
-                <Plus className="size-4" />
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button ref={menuButton} type="button" variant="ghost" size="icon" aria-label={t("structuredTable.views.actions")}>
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem onSelect={() => open("rename", menuButton.current)}>{t("structuredTable.views.rename")}</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => open("copy", menuButton.current)}>{t("structuredTable.views.copy")}</DropdownMenuItem>
-                  <DropdownMenuItem disabled={views.length <= 1} onSelect={() => open("delete", menuButton.current)}>{t("structuredTable.views.delete")}</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-        </div>
+        <TableViewTabs items={views} active={active}
+          icon={view => view.layout?.type === "board" ? Columns3 : view.layout ? CalendarDays : Table2}
+          label={view => view.name || t("structuredTable.views.default")}
+          onSelect={view => onSelect(view.id)} onMove={readOnly ? undefined : move}
+          addLabel={t("structuredTable.views.new")} onAdd={readOnly ? undefined : button => open("new", button)}
+          menuLabel={t("structuredTable.views.actions")} menu={(view, button) => <>
+            <DropdownMenuItem onSelect={() => open("rename", button, view)}>{t("structuredTable.views.rename")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => open("copy", button, view)}>{t("structuredTable.views.copy")}</DropdownMenuItem>
+            <DropdownMenuItem disabled={views.length <= 1} onSelect={() => open("delete", button, view)}>{t("structuredTable.views.delete")}</DropdownMenuItem>
+          </>} />
         <div className="flex shrink-0 items-center gap-1 py-1">
-          {(["filter", "sort"] as const).map((item) => {
-            const count = item === "filter" ? active.filters.length : active.sorts.length;
-            const Icon = item === "filter" ? Filter : ArrowDownUp;
-            return (
-              <Button key={item} type="button" size="sm" variant={count ? "soft" : "ghost"}
-                onClick={(event) => open(item, event.currentTarget)}>
-                <Icon className="size-3.5" /> {t(`structuredTable.${item}`)}
-                {count > 0 && <span className="tabular-nums">{count}</span>}
-              </Button>
-            );
-          })}
+          {(["filter", "sort"] as const).map(item => (
+            <TableToolButton key={item} tool={item} count={item === "filter" ? active.filters.length : active.sorts.length}
+              onClick={event => open(item, event.currentTarget)} />
+          ))}
         </div>
       </div>
-      {mode && <ViewDialog key={`${active.id}:${mode}`} {...props} mode={mode} close={() => setMode(null)} focusOpener={() => opener.current?.focus()} />}
+      {moveError && <p role="alert" className="text-sm text-destructive">{moveError}</p>}
+      {mode && <ViewDialog key={`${subject.id}:${mode}`} {...props} active={subject} mode={mode} close={() => setMode(null)} focusOpener={() => opener.current?.focus()} />}
     </Dialog>
+  );
+}
+
+export function TableSortRules({ fields, sorts, setSorts, readOnly }: {
+  fields: Pick<TableField, "id" | "name" | "type">[];
+  sorts: TableViewSort[];
+  setSorts: (rules: TableViewSort[]) => void;
+  readOnly: boolean;
+}) {
+  const { t } = useTranslation();
+  const byId = new Map(fields.map(field => [field.id, field]));
+  const setSort = (index: number, rule: TableViewSort) => setSorts(sorts.map((item, position) => position === index ? rule : item));
+  const moveSort = (index: number, delta: number) => {
+    const next = [...sorts];
+    const target = index + delta;
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    setSorts(next);
+  };
+  const unusedSortField = fields.find((field) => !sorts.some((sort) => sort.fieldId === field.id));
+  return (
+    <fieldset className="grid min-w-0 gap-2" disabled={readOnly}>
+      <div className="grid max-h-[45vh] gap-2 overflow-y-auto pr-1">
+        {sorts.map((rule, index) => {
+          const optionOrder = byId.get(rule.fieldId)?.type === "select" && !rule.legacy;
+          return (
+            <div key={rule.fieldId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+              <TableSelect className={selectClass} aria-label={t("structuredTable.fieldName")} value={rule.fieldId}
+                onValueChange={next => setSort(index, { fieldId: next, direction: rule.direction })}>
+                {fields.filter((field) => field.id === rule.fieldId || !sorts.some((sort) => sort.fieldId === field.id))
+                  .map((field) => <TableOption key={field.id} value={field.id}>{field.name}</TableOption>)}
+              </TableSelect>
+              <TableSelect className={selectClass} aria-label={t("structuredTable.views.direction")} value={rule.direction}
+                onValueChange={next => setSort(index, { ...rule, direction: next === "desc" ? "desc" : "asc" })}>
+                <TableOption value="asc">{t(optionOrder ? "structuredTable.views.optionOrder" : "structuredTable.ascending")}</TableOption>
+                <TableOption value="desc">{t(optionOrder ? "structuredTable.views.reverseOptionOrder" : "structuredTable.descending")}</TableOption>
+              </TableSelect>
+              <div className="flex">
+                <IconAction label={t("structuredTable.views.moveUp")} disabled={index === 0} onClick={() => moveSort(index, -1)}><ArrowUp className="size-4" /></IconAction>
+                <IconAction label={t("structuredTable.views.moveDown")} disabled={index === sorts.length - 1} onClick={() => moveSort(index, 1)}><ArrowDown className="size-4" /></IconAction>
+                <IconAction label={t("structuredTable.views.removeRule")} onClick={() => setSorts(sorts.filter((item) => item.fieldId !== rule.fieldId))}><X className="size-4" /></IconAction>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={!unusedSortField}
+        onClick={() => { if (unusedSortField) setSorts([...sorts, { fieldId: unusedSortField.id, direction: "asc" }]); }}>
+        <Plus className="size-4" /> {t("structuredTable.views.addSort")}
+      </Button>
+    </fieldset>
   );
 }

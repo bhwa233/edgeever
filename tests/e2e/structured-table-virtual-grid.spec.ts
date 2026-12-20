@@ -130,3 +130,73 @@ test("a long grid keeps the edited record mounted across scrolling and saves onl
     await page.request.delete(`${path}?permanent=1`);
   }
 });
+
+test("moving a column preserves field IDs and header sorting saves a view without reordering records", async ({ page }) => {
+  const { notebooks } = await (await page.request.get("/api/v1/notebooks")).json();
+  const table: LegacyTableDocument = {
+    schemaVersion: 1,
+    fields: [{ id: "task", name: "Task", type: "text" }, { id: "owner", name: "Owner", type: "text" }],
+    records: [{ id: "one", cells: { task: "B", owner: "Ben" } }, { id: "two", cells: { task: "A", owner: "Ada" } }],
+    view: { filters: [], sort: null },
+  };
+  const views = saveTableViews(table, [
+    { ...getTableViews(table)[0]!, name: "Tasks" },
+    { id: "owners", name: "Owners", match: "all", filters: [], sorts: [] },
+  ]);
+  const response = await page.request.post("/api/v1/memos", { data: {
+    notebookId: notebooks[0].id, title: `Column test ${Date.now()}`,
+    contentMarkdown: serializeTableDocument(views), contentJson: markdownToDoc(tableFallbackMarkdown(views)),
+  } });
+  expect(response.status()).toBe(201);
+  const { memo } = await response.json();
+  const path = `/api/v1/memos/${memo.id}`;
+  try {
+    await page.goto("/");
+    await expect(page.locator("[data-memo-id]").first()).toBeVisible();
+    await page.getByRole("button", { name: "全部笔记", exact: true }).click();
+    await page.getByPlaceholder("搜索笔记").fill(memo.title);
+    await page.locator(`[data-memo-id="${memo.id}"] button`).first().click();
+    const grid = page.locator(".edgeever-workspace-editor table");
+    const tabs = page.getByRole("group", { name: "视图", exact: true });
+    const tasks = tabs.getByRole("button", { name: "Tasks" });
+    const owners = tabs.getByRole("button", { name: "Owners" });
+    await expect(tasks).toHaveAttribute("aria-pressed", "true");
+    await owners.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "重命名视图" }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("Owners");
+    await page.keyboard.press("Escape");
+    await owners.dragTo(tasks);
+    await expect(tabs.getByRole("button")).toHaveText(["Owners", "Tasks"]);
+    await expect(tasks).toHaveAttribute("aria-pressed", "true");
+    const task = grid.locator('[data-column="task"]');
+    await grid.locator('[data-column="owner"]').dragTo(task);
+    await expect(grid.locator("[data-column]")).toHaveText(["Owner", "Task"]);
+    await task.getByRole("button", { name: "Task", exact: true }).click();
+    await expect(grid.locator("tr[data-record-id]").first()).toHaveAttribute("data-record-id", "two");
+    const owner = grid.locator('tr[data-record-id="two"] td').first();
+    await owner.getByRole("button", { name: "Ada" }).click();
+    await owner.getByRole("textbox").fill("Alice");
+    await owner.getByRole("textbox").press("Enter");
+    await expect(page.locator(".edgeever-workspace-editor").getByText("已保存", { exact: true })).toBeVisible();
+    const markdown = await page.evaluate(id => new Promise<string>((resolve, reject) => {
+      const open = indexedDB.open("edgeever-local");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const read = db.transaction("memos").objectStore("memos").getAll();
+        read.onerror = () => reject(read.error);
+        read.onsuccess = () => resolve(read.result.find(row => row.id === id).contentMarkdown);
+        db.close();
+      };
+    }), memo.id);
+    const result = parseTableDocument(markdown)!;
+    expect(result.fields).toEqual(table.fields);
+    expect(result.records[0]).toEqual(table.records[0]);
+    expect(result.records[1]?.cells).toEqual({ task: "A", owner: "Alice" });
+    expect(getTableViews(result).map(view => view.name)).toEqual(["Owners", "Tasks"]);
+    expect(getTableViews(result)[1]?.sorts[0]).toMatchObject({ fieldId: "task", direction: "asc" });
+  } finally {
+    await page.request.delete(path);
+    await page.request.delete(`${path}?permanent=1`);
+  }
+});

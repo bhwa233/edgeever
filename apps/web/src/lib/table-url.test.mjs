@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolveSafeTableUrl } from "./table-url.ts";
 
-const tableEditorPaneSource = readFileSync(new URL("../components/TableEditorPane.tsx", import.meta.url), "utf8");
+const tableGridSource = readFileSync(new URL("../components/TeableCanvasTableGrid.tsx", import.meta.url), "utf8");
 const windowOpenPolicySource = readFileSync(new URL("../../../desktop/src/main/window-open-policy.mjs", import.meta.url), "utf8");
 
 describe("resolveSafeTableUrl", () => {
@@ -28,16 +28,13 @@ describe("resolveSafeTableUrl", () => {
 
 describe("TableEditorPane URL cell interaction contracts", () => {
   test("separates opening safe URLs in a new tab/external browser from editing the cell", () => {
-    expect(tableEditorPaneSource).toContain("resolveSafeTableUrl(text)");
-    expect(tableEditorPaneSource).toContain('target="_blank"');
-    expect(tableEditorPaneSource).toContain('rel="noopener noreferrer"');
-    expect(tableEditorPaneSource).toContain("structuredTable.openUrl");
-    expect(tableEditorPaneSource).toContain("text-foreground underline decoration-foreground/40");
-    expect(tableEditorPaneSource).toContain('<TooltipContent className="max-w-xs break-all">{t("structuredTable.openUrl", { url: safeUrl })}</TooltipContent>');
-    expect(tableEditorPaneSource).toContain("structuredTable.editUrl");
-    expect(tableEditorPaneSource).toContain("group-focus-within/url-cell:opacity-100");
-    expect(tableEditorPaneSource).not.toMatch(/<a[^>]*\stitle=/);
-    expect(tableEditorPaneSource).not.toMatch(/<Button[^>]*\stitle=/);
+    expect(tableGridSource).toContain("resolveSafeTableUrl(");
+    expect(tableGridSource).toContain('window.open(safe, "_blank", "noopener,noreferrer")');
+    expect(tableGridSource).toContain('target="_blank"');
+    expect(tableGridSource).toContain('rel="noopener noreferrer"');
+    expect(tableGridSource).toContain("structuredTable.openUrl");
+    expect(tableGridSource).not.toMatch(/<a[^>]*\stitle=/);
+    expect(tableGridSource).not.toMatch(/<Button[^>]*\stitle=/);
   });
 
   test("desktop main process routes http/https window-open links to external browser", () => {

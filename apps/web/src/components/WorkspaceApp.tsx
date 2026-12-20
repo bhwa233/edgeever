@@ -3657,15 +3657,16 @@ export const WorkspaceApp = ({
     }}
     path={rightView === "editor" && memoView === "notebook" ? getNotebookPath(notebooks,
       treeListVisible && webNotes ? selectedNotebook?.parentId ?? null : selectedMemo?.notebookId ?? selectedNotebookId) : []}
-    memo={treeListVisible ? null : treeMemo}
+    memo={rightView === "editor" && !treeListVisible ? treeMemo : null}
     categoryNav={treeListVisible && home ? { category, categories, selectCategory: item => {
       clearMemoSelection();
       selectCategory(item);
     } } : undefined}
-    title={treeListVisible && home ? t("webTree.allNotes")
+    title={rightView === "todos" ? t("todoReminders.pageTitle")
+      : treeListVisible && home ? t("webTree.allNotes")
       : rightView === "editor" && !treeListVisible && selectedMemo ? getMemoDisplayTitle(selectedMemo.title, t("common.untitledMemo")) : ""}
     notebooks={notebooks}
-    renderMemos={memoView === "notebook" ? renderTreeMemos : undefined}
+    renderMemos={rightView === "todos" || memoView === "notebook" ? renderTreeMemos : undefined}
     rootLabel={rightView !== "editor" || webNotes ? "" : memoView === "trash" ? t("notebookPane.trash") : memoView === "shared" ? t("notebookPane.sharedWithMe") : selectedTag ? `#${selectedTag}` : t("webTree.allNotes")}
   />;
 

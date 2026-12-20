@@ -19,7 +19,8 @@ import {
 } from "react";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { PluginNotificationInput, PluginPanelOpenOptions } from "@edgeever/plugin-api";
-import { RefreshCw, Bell, X } from "lucide-react";
+import { CreateMemoMenu } from "./CreateMemoMenu";
+import { RefreshCw, Bell, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
@@ -1735,7 +1736,7 @@ export const WorkspaceApp = ({
 
   const revealCreatedMemo = (memo: MemoDetail) => {
     const targetNotebookId = memo.notebookId;
-    const isStructuredNote = Boolean(parseDiagramDocument(memo.contentMarkdown) || parseTableDocument(memo.contentMarkdown) || parseInfographicDocument(memo.contentMarkdown) || hasPosterDocumentMarker(memo.contentMarkdown));
+    const isStructuredNote = Boolean(parseDiagramDocument(memo.contentMarkdown) || parseTableDocument(memo.contentMarkdown) || parseInfographicDocument(memo.contentMarkdown) || hasPosterDocumentMarker(memo.contentMarkdown) || hasWhiteboardDocumentMarker(memo.contentMarkdown));
 
     setMemoView("notebook");
     setSearch("");
@@ -3669,7 +3670,19 @@ export const WorkspaceApp = ({
       onTogglePin={memo => pinMemosMutation.mutate({ memoIds: [memo.id], isPinned: !memo.isPinned })} />
   );
 
+  const globalCreateMenu = {
+    onCreateMemo: handleCreateMemo,
+    onOpenTemplates: handleOpenTemplates,
+    onOpenImport: () => noteImport.open(undefined, createMemoNotebookId ?? defaultMemoNotebookId ?? ""),
+  };
   const layoutToolbar = treeLayout && <WebWorkspaceToolbar
+    createButton={rightView === "editor" && canCreateMemo && !(treeListVisible && webNotes && selectedNotebook) && (
+      <CreateMemoMenu {...globalCreateMenu} align="end" tooltip={t("notebookPane.newMemo")}>
+        <Button variant="ghost" size="icon" aria-label={t("notebookPane.newMemo")} disabled={createMemoMutation.isPending}>
+          <Plus className="h-4 w-4" />
+        </Button>
+      </CreateMemoMenu>
+    )}
     showNavigation={!isDesktop || desktopNotebookSidebarCollapsed || desktopFocusModeActive}
     onToggleNavigation={() => {
       if (isDesktop) {
@@ -3714,11 +3727,11 @@ export const WorkspaceApp = ({
           },
           expandedNotebookIds,
           onOpenChange: setNotebookOpen,
-          onCreateMemo: notebookId => handleCreateMemo(undefined, notebookId),
+          onCreateMemo: (notebookId, kind) => handleCreateMemo(kind, notebookId),
           renderMemos: renderTreeMemos,
         } : undefined}
         onSelect={handleSelectNotebook}
-        onCreateMemo={handleCreateMemo}
+        {...globalCreateMenu}
         onCreateNotebook={handleCreateNotebook}
         onRenameNotebook={handleRenameNotebook}
         onImportMarkdown={notebookId => noteImport.open("markdown", notebookId)}
@@ -3747,8 +3760,6 @@ export const WorkspaceApp = ({
         }}
         onOpenAssets={handleOpenAssets}
         onOpenTags={handleOpenTags}
-        onOpenTemplates={handleOpenTemplates}
-        onOpenImport={() => noteImport.open(undefined, createMemoNotebookId ?? defaultMemoNotebookId ?? "")}
         pluginHost={pluginHost}
         onOpenPluginManager={handleOpenPluginManager}
         onOpenSettings={handleOpenSettings}
@@ -4585,7 +4596,7 @@ export const WorkspaceApp = ({
           activeItem={mobileBottomNavActive}
           canCreateMemo={canCreateMemo && memoView === "notebook"}
           isCreating={createMemoMutation.isPending}
-          onCreateMemo={handleCreateMemo}
+          {...globalCreateMenu}
           onHome={handleMobileHome}
           onOpenSettings={handleOpenSettings}
         />

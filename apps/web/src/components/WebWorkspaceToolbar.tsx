@@ -53,10 +53,11 @@ const BreadcrumbMenu = ({ notebooks, path, index, renderMemos }: {
   return <BreadcrumbLevel nodes={nodes} path={path} parent={path[index - 1]} renderMemos={renderMemos} />;
 };
 
-export const WebWorkspaceToolbar = ({ onToggleNavigation, showNavigation, notebooks, path, title, memo, renderMemos, rootLabel, categoryNav }: {
+export const WebWorkspaceToolbar = ({ onToggleNavigation, showNavigation, createButton, notebooks, path, title, memo, renderMemos, rootLabel, categoryNav }: {
   categoryNav?: Pick<WebNotesOptions, "category" | "categories" | "selectCategory">;
   onToggleNavigation: () => void;
   showNavigation: boolean;
+  createButton: ReactNode;
   notebooks: Notebook[];
   path: Notebook[];
   title: string;
@@ -111,6 +112,7 @@ export const WebWorkspaceToolbar = ({ onToggleNavigation, showNavigation, notebo
           </DropdownMenu>
         </>}
       </nav>
+      {showNavigation && createButton}
     </header>
   );
 };

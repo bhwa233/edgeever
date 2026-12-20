@@ -12,9 +12,10 @@ import {
   NOTEBOOK_DRAG_MIME,
   setMemoDragPreview,
 } from "@/lib/app-helpers";
+import { CreateMemoMenu } from "./CreateMemoMenu";
 import { NotebookAppearanceContent, notebookRowStyle } from "./NotebookAppearanceContent";
 import { cn } from "@/lib/utils";
-import { formatNotebookMemoCount, type Notebook } from "@edgeever/shared";
+import { formatNotebookMemoCount, type NoteCreateKind, type Notebook } from "@edgeever/shared";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -55,7 +56,7 @@ export const NotebookTreeItem = ({
   onCreateMemo,
 }: {
   renderMemos?: (notebookId: string, depth: number) => ReactNode;
-  onCreateMemo?: (notebookId: string) => void;
+  onCreateMemo?: (notebookId: string, kind?: NoteCreateKind) => void;
   node: NotebookNode;
   depth: number;
   selectedNotebookId: string | null;
@@ -320,12 +321,12 @@ export const NotebookTreeItem = ({
                 </span>
               </button>
             {onCreateMemo && (
-              <Tooltip><TooltipTrigger asChild>
-                <button type="button" className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-slate-100 group-hover:opacity-100 focus:opacity-100"
-                  aria-label={t("webTree.newInNotebook", { name: node.name })} onClick={() => onCreateMemo(node.id)}>
+              <CreateMemoMenu onCreateMemo={kind => onCreateMemo(node.id, kind)} tooltip={t("webTree.newInNotebook", { name: node.name })}>
+                <button type="button" className="edgeever-reveal-on-touch flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-slate-100 group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100"
+                  aria-label={t("webTree.newInNotebook", { name: node.name })}>
                   <Plus className="h-3.5 w-3.5" />
                 </button>
-              </TooltipTrigger><TooltipContent>{t("webTree.newInNotebook", { name: node.name })}</TooltipContent></Tooltip>
+              </CreateMemoMenu>
             )}
             <div ref={actionsRef} className="relative shrink-0">
                 <TooltipProvider><Tooltip><TooltipTrigger asChild>

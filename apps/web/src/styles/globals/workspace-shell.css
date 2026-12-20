@@ -89,22 +89,8 @@ html[data-edgeever-extension-theme] body {
   background: var(--workspace-sidebar);
 }
 
-.edgeever-create-memo-split {
-  container-type: inline-size;
-}
-
 .edgeever-create-memo-icon {
   background-image: linear-gradient(135deg, #36d98e, #12c578);
-}
-
-.edgeever-create-memo-split__more-label {
-  display: inline;
-}
-
-@container (max-width: 11.749rem) {
-  .edgeever-create-memo-split__more-label {
-    display: none;
-  }
 }
 
 .edgeever-workspace-memo-list {

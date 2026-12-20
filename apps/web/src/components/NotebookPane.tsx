@@ -5,13 +5,11 @@ import { useTranslation } from "react-i18next";
 import * as m from "motion/react-m";
 import {
   Search,
-  SquarePen,
   ChevronLeft,
   ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   Plus,
-  LayoutGrid,
   LayoutList,
   ListTodo,
   Bell,
@@ -24,10 +22,6 @@ import {
   Rss,
   Sparkles,
   LayoutTemplate,
-  GitFork,
-  Component,
-  PieChart,
-  Table2,
   BookPlus,
   ArrowDownWideNarrow,
   Notebook as NotebookIcon,
@@ -41,10 +35,6 @@ import {
   CircleUserRound,
   Download,
   RotateCcw,
-  FileText,
-  PenTool,
-  Upload,
-  Workflow,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,13 +43,12 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ClipboardCopyNotice } from "./ClipboardCopyNotice";
 import { SidebarStarMilestoneCard } from "./SidebarStarMilestoneCard";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { CreateMemoMenu } from "./CreateMemoMenu";
 import { NotebookTreeItem } from "./NotebookTreeItem";
 import { api, getConfiguredDesktopApiBaseUrl } from "@/lib/api";
 import { formatTransferBytes } from "@/lib/desktop-resources";
@@ -372,72 +361,6 @@ const SidebarRailButton = ({
   </Tooltip>
 );
 
-export const CreateMemoTypeItems = ({
-  onCreateMemo,
-  onOpenTemplates,
-  onOpenImport,
-}: {
-  onCreateMemo: (kind?: NoteCreateKind) => void;
-  onOpenTemplates?: () => void;
-  onOpenImport?: () => void;
-}) => {
-  const { t } = useTranslation();
-
-  return (
-    <>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo()}>
-        <FileText className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("diagram.normalNote")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("mind-map")}>
-        <GitFork className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("diagram.mindMap")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("flowchart")}>
-        <Workflow className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("diagram.flowchart")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("architecture")}>
-        <Component className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("diagram.architecture")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("infographic")}>
-        <PieChart className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("infographic.name")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("poster")}>
-        <FileText className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("poster.name")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("whiteboard")}>
-        <PenTool className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("whiteboard.menuLabel")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={() => onCreateMemo("table")}>
-        <Table2 className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{t("structuredTable.name")}</span>
-      </DropdownMenuItem>
-      {(onOpenTemplates || onOpenImport) && (
-        <>
-          <DropdownMenuSeparator />
-          {onOpenTemplates && (
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={onOpenTemplates}>
-              <LayoutTemplate className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("templates.useTemplate")}</span>
-            </DropdownMenuItem>
-          )}
-          {onOpenImport && (
-            <DropdownMenuItem className="gap-2 text-xs leading-5" onSelect={onOpenImport}>
-              <Upload className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("noteImport.importNotes")}</span>
-            </DropdownMenuItem>
-          )}
-        </>
-      )}
-    </>
-  );
-};
-
 const getSyncStatusLabel = (summary: SyncQueueSummary, isOnline: boolean, isSyncing: boolean, t: ReturnType<typeof useTranslation>["t"]) => {
   if (!isOnline) {
     return summary.total > 0 ? t("notebookPane.sync.offlineWithPending", { count: summary.total }) : t("notebookPane.sync.offline");
@@ -663,7 +586,7 @@ export const NotebookPane = ({
     expandedNotebookIds: ReadonlySet<string>;
     onOpenChange: (notebookId: string, open: boolean) => void;
     renderMemos: (notebookId: string, depth: number) => ReactNode;
-    onCreateMemo: (notebookId: string) => void;
+    onCreateMemo: (notebookId: string, kind?: NoteCreateKind) => void;
   };
   notebooks: Notebook[];
   isLoading: boolean;
@@ -717,7 +640,7 @@ export const NotebookPane = ({
   const showDescendantNotes = useShowDescendantNotesPreference();
   const { unseen: deployedUpdateUnseen } = useDeployedUpdateNotice();
   // Temporarily keep template actions out of the primary workspace navigation.
-  const showTemplateEntry = true;
+  const createMenuProps = { onCreateMemo, onOpenTemplates, onOpenImport };
   const notebookScrollRef = useRef<HTMLDivElement | null>(null);
   const notebookDragScrollFrameRef = useRef<number | null>(null);
   const [expandSiblingsRequest, setExpandSiblingsRequest] = useState<{ parentId: string | null; token: number } | null>(null);
@@ -952,22 +875,11 @@ export const NotebookPane = ({
                 </Button>
               </TooltipTrigger><TooltipContent>{inbox.name}</TooltipContent></Tooltip>
             )}
-            <Tooltip><TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("notebookPane.newMemo")}
-                disabled={!canCreateMemo || isCreatingMemo} onClick={() => onCreateMemo()}>
-                <SquarePen className="h-4 w-4" />
+            <CreateMemoMenu {...createMenuProps} align="end" tooltip={t("notebookPane.newMemo")}>
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("notebookPane.newMemo")} disabled={!canCreateMemo || isCreatingMemo}>
+                <Plus className="h-4 w-4" />
               </Button>
-            </TooltipTrigger><TooltipContent>{t("notebookPane.newMemo")}</TooltipContent></Tooltip>
-            <DropdownMenu>
-              <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-7 w-5" aria-label={t("diagram.createType")} disabled={!canCreateMemo || isCreatingMemo}>
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger></TooltipTrigger><TooltipContent>{t("diagram.createType")}</TooltipContent></Tooltip>
-              <DropdownMenuContent align="end" className="w-60">
-                <CreateMemoTypeItems onCreateMemo={onCreateMemo} onOpenTemplates={showTemplateEntry ? onOpenTemplates : undefined} onOpenImport={onOpenImport} />
-              </DropdownMenuContent>
-            </DropdownMenu>
+            </CreateMemoMenu>
           </div>
         </header>
       ) : (
@@ -1003,40 +915,18 @@ export const NotebookPane = ({
       )}
 
       {!treeNavigation && <div className="hidden shrink-0 px-3 pb-1.5 pt-1 lg:block">
-        <div className="edgeever-create-memo-split flex overflow-hidden rounded-xl border border-slate-200/90 bg-card shadow-[0_4px_12px_rgba(15,23,42,0.05)] transition-shadow duration-200 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)]">
+        <CreateMemoMenu {...createMenuProps}>
           <button
-            className="group flex h-10 max-w-[calc(100%-2.25rem)] shrink-0 items-center gap-2 px-2 text-left transition-colors duration-150 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 w-full items-center gap-2 rounded-xl border border-slate-200/90 bg-card px-2 text-left shadow-sm hover:bg-workspace-hover data-[state=open]:bg-workspace-selection disabled:opacity-50"
             type="button"
-            aria-label={t("notebookPane.newMemo")}
-            onClick={() => onCreateMemo()}
             disabled={!canCreateMemo || isCreatingMemo}
           >
-            <span className="edgeever-create-memo-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-[0_4px_10px_rgb(var(--brand-green-rgb)/0.22)] transition-transform duration-150 group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-slate-900/20 group-focus-visible:ring-offset-2">
+            <span className="edgeever-create-memo-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white">
               <Plus className="h-4 w-4" />
             </span>
-            <span className="whitespace-nowrap text-xs font-semibold text-slate-950">{t("notebookPane.newMemo")}</span>
+            <span className="text-xs font-semibold text-slate-950">{t("notebookPane.newMemo")}</span>
           </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className="group relative flex h-10 min-w-9 flex-1 items-center justify-center gap-0.5 px-1.5 text-xs font-medium text-slate-600 transition-colors before:absolute before:inset-y-2 before:left-0 before:w-px before:bg-[var(--workspace-divider)] hover:bg-workspace-hover hover:text-slate-950 focus-visible:bg-workspace-hover focus-visible:text-slate-950 focus-visible:outline-none data-[state=open]:bg-workspace-selection data-[state=open]:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
-                type="button"
-                aria-label={t("diagram.createType")}
-                disabled={!canCreateMemo || isCreatingMemo}
-              >
-                <span className="edgeever-create-memo-split__more-label min-w-0 truncate">{t("diagram.moreTypes")}</span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-data-[state=open]:rotate-180" aria-hidden="true" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" sideOffset={8} className="w-60">
-              <CreateMemoTypeItems
-                onCreateMemo={onCreateMemo}
-                onOpenTemplates={showTemplateEntry ? onOpenTemplates : undefined}
-                onOpenImport={onOpenImport}
-              />
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        </CreateMemoMenu>
       </div>}
 
       <div
@@ -1165,44 +1055,16 @@ export const NotebookPane = ({
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <div className="flex min-h-0 flex-1 flex-col items-center px-1.5 pt-4" data-notebook-sidebar-rail>
             <div className="flex shrink-0 flex-col items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_3px_8px_rgb(var(--brand-green-rgb)/0.24)] transition-transform duration-150 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label={t("notebookPane.newMemo")}
-                    onClick={() => onCreateMemo()}
-                    disabled={!canCreateMemo || isCreatingMemo}
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">{t("notebookPane.newMemo")}</TooltipContent>
-              </Tooltip>
-              <DropdownMenu>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
-                        aria-label={t("diagram.createType")}
-                        disabled={!canCreateMemo || isCreatingMemo}
-                      >
-                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </DropdownMenuTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">{t("diagram.createType")}</TooltipContent>
-                </Tooltip>
-                <DropdownMenuContent align="start" side="right" sideOffset={8} className="w-60">
-                  <CreateMemoTypeItems
-                    onCreateMemo={onCreateMemo}
-                    onOpenTemplates={showTemplateEntry ? onOpenTemplates : undefined}
-                    onOpenImport={onOpenImport}
-                  />
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <CreateMemoMenu {...createMenuProps} side="right" tooltip={t("notebookPane.newMemo")}>
+                <button
+                  type="button"
+                  className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full text-white shadow-[0_3px_8px_rgb(var(--brand-green-rgb)/0.24)] transition-transform duration-150 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label={t("notebookPane.newMemo")}
+                  disabled={!canCreateMemo || isCreatingMemo}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </CreateMemoMenu>
             </div>
 
             <nav className="mt-3 flex min-h-0 flex-1 flex-col items-center gap-1" aria-label={t("notebookPane.entries")}>

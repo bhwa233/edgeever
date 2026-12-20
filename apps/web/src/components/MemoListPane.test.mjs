@@ -54,11 +54,11 @@ describe("memo list windowing", () => {
 });
 
 describe("empty memo list creation", () => {
-  test("does not forward the React click event as a memo kind", () => {
+  test("opens the shared type menu in the notebook header and the empty list", () => {
     const source = readFileSync(new URL("./MemoListPane.tsx", import.meta.url), "utf8");
 
-    expect(source).toContain('onClick={() => onCreateMemo()} disabled={isCreating}');
-    expect(source).not.toContain('onClick={onCreateMemo} disabled={isCreating}');
+    expect(source.match(/<CreateMemoMenu onCreateMemo=/g)).toHaveLength(2);
+    expect(source).not.toContain('onClick={() => onCreateMemo()}');
   });
 });
 

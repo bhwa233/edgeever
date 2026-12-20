@@ -235,7 +235,7 @@ test("infographic keeps title input and focus across temporary id remapping", as
   });
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "选择笔记类型", exact: true }).click();
+    await page.locator("#edgeever-notebook-sidebar").getByRole("button", { name: "新建笔记", exact: true }).click();
     await page.getByRole("menuitem", { name: "信息图", exact: true }).click();
     id = await createdId;
     await page.clock.install();

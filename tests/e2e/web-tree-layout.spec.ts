@@ -33,7 +33,9 @@ test("Web tree navigation keeps a single main pane, restores the note and suppor
   expect(content.y).toBe(bar.y + bar.height);
   expect(content.y + content.height).toBe(side.y + side.height);
   await expect(sidebar.locator("header").getByRole("button", { name: "新建笔记", exact: true })).toBeVisible();
-  await sidebar.getByRole("button", { name: "选择笔记类型" }).click();
+  await sidebar.locator("header").getByRole("button", { name: "新建笔记", exact: true }).click();
+  await expect(page.getByRole("menuitem").nth(1)).toContainText("白板");
+  await expect(page.getByRole("menuitem").nth(2)).toHaveText("多维表格");
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   const notebook = sidebar.locator('[data-notebook-id="nb_demo_features"]');
@@ -129,6 +131,51 @@ test("breadcrumbs browse siblings without replacing the editor and open notes wi
   await expect(page.locator('[data-tree-memo-id="memo_demo_table"] [aria-current="page"]')).toBeVisible();
 });
 
+test("new note menus create a whiteboard in the chosen folder and a table with the sidebar hidden", async ({ page }) => {
+  await page.goto("/notes/memo_demo_overview");
+  await expect(page.locator('[data-memo-id="memo_demo_overview"]')).toBeVisible();
+  await changeLayout(page, "目录树与编辑器");
+  const inbox = page.locator('[data-notebook-id="nb_inbox"]');
+  const createdIds: string[] = [];
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/v1/memos")) requests.push(request.url());
+  });
+  try {
+    await inbox.hover();
+    const add = inbox.getByRole("button", { name: /新建笔记/ });
+    await add.click();
+    await expect(page.getByRole("menuitem", { name: /白板/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(requests).toHaveLength(0);
+
+    await add.click();
+    const whiteboardCreated = page.waitForResponse(response => response.url().endsWith("/api/v1/memos") && response.status() === 201);
+    await page.getByRole("menuitem", { name: /白板/ }).click();
+    const { memo: board } = await (await whiteboardCreated).json();
+    createdIds.push(board.id);
+    expect(board.notebookId).toBe("nb_inbox");
+    expect(board.contentMarkdown).toContain("edgeever-whiteboard-v1");
+    await expect(page.locator("[data-web-workspace-toolbar]")).toContainText("白板");
+
+    await page.getByRole("button", { name: "收起笔记本栏" }).click();
+    await page.locator("[data-web-workspace-toolbar]").getByRole("button", { name: "新建笔记" }).click();
+    const tableCreated = page.waitForResponse(response => response.url().endsWith("/api/v1/memos") && response.status() === 201);
+    await page.getByRole("menuitem", { name: "多维表格" }).click();
+    const { memo: table } = await (await tableCreated).json();
+    createdIds.push(table.id);
+    expect(table.notebookId).toBe("nb_inbox");
+    expect(table.contentMarkdown).toContain("edgeever-table-v1");
+    expect(requests).toHaveLength(2);
+  } finally {
+    for (const id of createdIds) {
+      await page.request.delete(`/api/v1/memos/${id}`);
+      await page.request.delete(`/api/v1/memos/${id}?permanent=1`);
+    }
+  }
+});
+
 test("a note created from a folder can be edited, moved and trashed from the tree", async ({ page }) => {
   const title = "tree-navigation-" + Date.now();
   await page.goto("/");
@@ -138,6 +185,8 @@ test("a note created from a folder can be edited, moved and trashed from the tre
   await inbox.hover();
   const created = page.waitForResponse(response => response.url().endsWith("/api/v1/memos") && response.status() === 201);
   await inbox.getByRole("button", { name: /新建笔记/ }).click();
+  await expect(page.getByRole("menuitem")).toHaveCount(8);
+  await page.getByRole("menuitem", { name: "普通笔记" }).click();
   const { memo: { id } } = await (await created).json();
   let trashed = false;
   try {

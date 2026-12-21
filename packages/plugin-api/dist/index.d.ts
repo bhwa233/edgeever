@@ -324,7 +324,7 @@ export interface PluginNotebookTree extends Pick<PluginSidebarItemInput, "id" | 
 }
 /** Host-managed toggle. Users may move mounted views between docks. */
 export interface PluginSidebarView extends Pick<PluginSidebarItemInput, "id" | "label" | "icon"> {
-    /** Reuse the host's current paginated list under the selected notebook. */
+    /** Show native note rows in the notebook tree without a separate list pane. */
     memoList?: "default" | "inline";
     placement?: "sidebar" | "right" | "bottom" | "top" | "status" | "activity";
     /** Additional UI isolated in a host-owned container. */

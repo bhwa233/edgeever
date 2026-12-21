@@ -255,39 +255,34 @@ export const writeEditorPhonePreviewFollowPreference = (enabled: boolean) => {
   }
 };
 
-const densityKey = (inline: boolean) => inline ? "edgeever.inlineMemoListDensity" : MEMO_LIST_DENSITY_STORAGE_KEY;
-const descriptionKey = (inline: boolean) => inline ? "edgeever.inlineMemoDescription" : COMPACT_MEMO_DESCRIPTION_STORAGE_KEY;
-
-export const readMemoListDensityPreference = (inline = false): MemoListDensity => {
-  const fallback = inline ? "compact" : "preview";
+export const readMemoListDensityPreference = (): MemoListDensity => {
   try {
-    const density = window.localStorage.getItem(densityKey(inline));
-    return density === "compact" || density === "preview" ? density : fallback;
+    const density = window.localStorage.getItem(MEMO_LIST_DENSITY_STORAGE_KEY);
+    return density === "compact" ? "compact" : "preview";
   } catch {
-    return fallback;
+    return "preview";
   }
 };
 
-export const writeMemoListDensityPreference = (density: MemoListDensity, inline = false) => {
+export const writeMemoListDensityPreference = (density: MemoListDensity) => {
   try {
-    window.localStorage.setItem(densityKey(inline), density);
+    window.localStorage.setItem(MEMO_LIST_DENSITY_STORAGE_KEY, density);
   } catch {
     // Local storage can be unavailable in private or restricted browser contexts.
   }
 };
 
-export const readCompactMemoDescriptionPreference = (inline = false) => {
+export const readCompactMemoDescriptionPreference = () => {
   try {
-    const value = window.localStorage.getItem(descriptionKey(inline));
-    return inline ? value === "true" : value !== "false";
+    return window.localStorage.getItem(COMPACT_MEMO_DESCRIPTION_STORAGE_KEY) !== "false";
   } catch {
-    return !inline;
+    return true;
   }
 };
 
-export const writeCompactMemoDescriptionPreference = (show: boolean, inline = false) => {
+export const writeCompactMemoDescriptionPreference = (show: boolean) => {
   try {
-    window.localStorage.setItem(descriptionKey(inline), String(show));
+    window.localStorage.setItem(COMPACT_MEMO_DESCRIPTION_STORAGE_KEY, String(show));
   } catch {
     // The list can still apply the preference for the current session.
   }

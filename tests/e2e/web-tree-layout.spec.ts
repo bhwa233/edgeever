@@ -12,7 +12,8 @@ test("existing workspace settings keep the inline list, category rules and noteb
   }, user.id);
   await page.goto("/notes/memo_demo_overview?notebook=nb_demo_features");
   const sidebar = page.locator("#edgeever-notebook-sidebar");
-  await expect(sidebar.locator("[data-notebook-memos] .edgeever-workspace-memo-list")).toBeVisible();
+  await expect(sidebar.locator('[data-notebook-memos] [data-memo-id="memo_demo_overview"]')).toBeVisible();
+  await expect(page.locator(".edgeever-workspace-memo-list")).toHaveCount(0);
   const toolbar = page.locator("[data-web-workspace-toolbar]");
   await toolbar.getByRole("button", { name: "功能演示", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Feature Demos" })).toBeVisible();

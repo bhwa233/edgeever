@@ -135,7 +135,7 @@ context.ui.panels.register({
 在「个人中心 → 侧边栏 → 自定义」调整入口顺序、显隐、停靠位置和尺寸。同一区域的多个视图以标签切换。布局和命名预设按账号保存在本机。导出文件只包含当前布局，导入不会安装插件、执行脚本或覆盖命名预设。停用插件或隐藏入口时，宿主保留配置并移除对应视图。窄屏和专注模式会暂时收起停靠视图。
 
 - API v2 的 `ui.sidebar.registerView` 是可选能力，注册前检查宿主支持情况。它与 `registerItem` 共用每个插件两个入口的限制。声明 `ui:navigation` 和 `ui:panels`，读取导航时再声明 `notes:read`。
-- 视图声明 `id`、`label`、可选的 `icon` 和默认 `placement`（`sidebar`、`right`、`bottom`、`top`、`status`、`activity`）。宿主在选中标签时调用 `mount(container, signal)`。切换、关闭或移动视图会中止 signal 并调用返回的清理函数。只需要复用列表时可设置 `memoList: "inline"` 并省略 mount。
+- 视图声明 `id`、`label`、可选的 `icon` 和默认 `placement`（`sidebar`、`right`、`bottom`、`top`、`status`、`activity`）。宿主在选中标签时调用 `mount(container, signal)`。切换、关闭或移动视图会中止 signal 并调用返回的清理函数。需要在笔记本树中直接显示原生笔记节点时，可设置 `memoList: "inline"` 并省略 mount。
 - 通过 `ui.getNavigation?.()` 读取初始导航，通过 `workspace.navigation-changed` 订阅变化。笔记标题可能晚于 ID 到达。插件停用时宿主释放订阅。
 - Web 本地镜像就绪时，`notes.localSnapshot?.()` 最多返回 2,000 条「全部笔记」范围内的摘要。其他情况返回 null 或不提供该方法。使用 `notes.query({ scope: "all-notes", offset, limit: 200 })` 按需继续加载。
 

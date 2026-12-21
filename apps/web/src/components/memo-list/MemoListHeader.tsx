@@ -36,7 +36,6 @@ import { getMobileFilterIcon } from "./MemoSelectionActionBar";
 type OptionItem<T extends string> = { value: T; label: string };
 
 export type MemoListHeaderProps = {
-  inline?: boolean;
   view: string;
   selectedTag: string | null;
   listTitle: string;
@@ -99,7 +98,6 @@ export type MemoListHeaderProps = {
 };
 
 export function MemoListHeader({
-  inline,
   view,
   selectedTag,
   listTitle,
@@ -315,7 +313,7 @@ export function MemoListHeader({
         </div>
       )}
 
-      {!inline && <div className="mb-3 hidden min-w-0 items-start gap-1 lg:flex">
+      <div className="mb-3 hidden min-w-0 items-start gap-1 lg:flex">
         {(view === "trash" || view === "shared" || selectedTag) && (
           <Button
             className="-ml-2 mt-0.5 shrink-0"
@@ -340,7 +338,7 @@ export function MemoListHeader({
             {listContextLabel} · {listCountLabel}
           </div>
         </div>
-      </div>}
+      </div>
 
       <div
         className={cn(

@@ -135,7 +135,7 @@ Use sidebar customization → Workspace layout to enable a registered tree. A re
 Use the sidebar customization dialog to order, hide, move or resize views. Views in one dock share tabs. Named presets are local to the account and device. JSON import replaces only the current layout and cannot install plugins or replace saved presets. Hidden or disabled views retain their settings. Narrow screens and focus mode suspend docks.
 
 - Check for optional API v2 capability `ui.sidebar.registerView`. It shares the two-entry limit with `registerItem`. Declare `ui:navigation` and `ui:panels`, plus `notes:read` for navigation state.
-- Supply `id`, `label`, optional `icon` and default `placement` (`sidebar`, `right`, `bottom`, `top`, `status`, `activity`). The host calls `mount(container, signal)` for the selected tab. Switching, moving or closing the view aborts the signal and invokes the returned cleanup. Inline-only views can set `memoList: "inline"` and omit mount.
+- Supply `id`, `label`, optional `icon` and default `placement` (`sidebar`, `right`, `bottom`, `top`, `status`, `activity`). The host calls `mount(container, signal)` for the selected tab. Switching, moving or closing the view aborts the signal and invokes the returned cleanup. To show native note rows directly in the notebook tree, set `memoList: "inline"` and omit mount.
 - Read initial state via `ui.getNavigation?.()` and subscribe to `workspace.navigation-changed`. The title may arrive after the note ID. Disabling the plugin releases its subscriptions.
 - With a ready web mirror, `notes.localSnapshot?.()` returns up to 2,000 summaries in the All Notes scope. Otherwise it returns null or is unavailable. Request further pages via `notes.query({ scope: "all-notes", offset, limit: 200 })`.
 

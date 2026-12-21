@@ -81,7 +81,6 @@ export const NotebookPane = ({
   user,
   view,
   selectedNotebookId,
-  listHost,
   onTreeSearch,
   onChangeSidebar,
   allowDocks,
@@ -131,7 +130,6 @@ export const NotebookPane = ({
   view: string;
   selectedNotebookId: string | null;
   onTreeSearch?: (text: string) => void;
-  listHost?: (node: HTMLDivElement | null) => void;
   onChangeSidebar: (next: SidebarPreference) => void;
   allowDocks: boolean;
   onSelect: (notebookId: string) => void;
@@ -593,7 +591,6 @@ export const NotebookPane = ({
                 key={node.id}
                 node={node}
                 depth={0}
-                listHost={listHost}
                 onCreateMemo={canCreateMemo && !isCreatingMemo ? onCreateMemo : undefined}
                 selectedNotebookId={isPluginPanelActive ? null : selectedNotebookId}
                 onSelect={onSelect}

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("the active notebook reuses the paged list in the tree and restores the default layout", async ({ page }) => {
+test("native note rows share the tree, search and selection without nesting the list pane", async ({ page }) => {
   await page.goto("/");
   const sidebar = page.locator("#edgeever-notebook-sidebar");
   const toggle = sidebar.getByRole("button", { name: "在目录树中显示笔记" });
@@ -9,14 +9,30 @@ test("the active notebook reuses the paged list in the tree and restores the def
   await expect(first).toBeVisible();
   await expect(middle).toBeVisible();
   const { memo } = await (await page.request.get("/api/v1/memos/memo_demo_overview")).json();
-  const notebook = sidebar.locator(`[data-notebook-id="${memo.notebookId}"] [data-notebook-tree-button]`);
+  const notebook = sidebar.locator(`[data-notebook-id="${memo.notebookId}"] [data-notebook-tree-button]`).first();
   await notebook.click();
   await expect(first).toBeVisible();
   await toggle.click();
-  const inline = sidebar.locator("[data-notebook-memos] .edgeever-workspace-memo-list");
+  const inline = sidebar.locator(`[data-notebook-memos="${memo.notebookId}"]`);
+  await expect(sidebar.locator(".edgeever-workspace-memo-list")).toHaveCount(0);
+  await expect(inline.getByRole("searchbox")).toHaveCount(0);
+  await expect(inline).toHaveCSS("overflow", "visible");
   await expect(inline).toBeVisible();
   await expect(middle).toHaveCount(0);
-  await inline.locator('[data-memo-id="memo_demo_overview"] button').first().click();
+  const row = inline.locator('[data-memo-id="memo_demo_overview"]');
+  await expect(row).toHaveAttribute("draggable", "true");
+  await sidebar.getByRole("button", { name: "展开 Feature Demos" }).click();
+  await expect(sidebar.locator("[data-notebook-memos] [data-memo-id]")).toHaveCount(14);
+  const search = sidebar.getByRole("searchbox");
+  await search.fill("欢迎使用");
+  await expect(sidebar.locator("[data-notebook-memos] [data-memo-id]")).toHaveCount(1);
+  await search.clear();
+  const button = row.locator("[data-notebook-tree-button]");
+  await button.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "打开笔记" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/notes\/memo_demo_overview/);
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");

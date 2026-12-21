@@ -8,7 +8,7 @@ type Preferences = { categories: Category[]; visits: Visit[]; selected: string }
 function loadPreferences(key: string): Preferences {
   const initial = { categories: defaultCategories, visits: [], selected: "all" };
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    const value = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(key.replace("edgeever:smart-notes:", "edgeever:web-workspace:")) ?? "null");
     if (!value) return initial;
     const valid = Array.isArray(value.categories) && value.categories[0]?.id === "all"
       && value.categories.every((item: Category) => typeof item?.id === "string"

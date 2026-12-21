@@ -1,6 +1,9 @@
+import { PluginTreeContext, useTreeExpansion } from "@/components/plugins/PluginTreeChildren";
+import { pluginEntryId } from "@/lib/sidebar-preference";
 import {
   Suspense,
   useState,
+  useEffect,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
@@ -171,16 +174,42 @@ export const WorkspaceSidebarAndList = ({
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   // Keep one MemoListPane and its existing paged query. Virtual views and a
   // collapsed parent fall back to the middle column when there is no host.
-  const inline = runtime.isDesktop && prefs.inlineList && !desktopFocusModeActive
+  const allowDocks = runtime.isDesktop && !desktopFocusModeActive && !desktopNotebookSidebarCollapsed;
+  const inlineRequested = allowDocks && plugin.sidebarItems.some(item =>
+    item.view?.memoList === "inline" && prefs.sidebar.activeViews?.includes(pluginEntryId(item)) &&
+    !prefs.sidebar.hidden.includes(pluginEntryId(item)));
+  const editorActive = rightView === "editor";
+  const noteId = editorActive ? selection.selectedMemoId : null;
+  const noteTitle = queries.selectedMemo?.id === noteId ? queries.selectedMemo.title : null;
+  const notebookId = memoView === "notebook" && !selectedTag ? selection.selectedNotebookId : null;
+  useEffect(() => {
+    plugin.pluginHost.updateNavigation({ noteId, noteTitle, notebookId, editorActive });
+  }, [plugin.pluginHost, noteId, noteTitle, notebookId, editorActive]);
+  const providers = allowDocks ? plugin.sidebarItems.flatMap(item => {
+    const key = pluginEntryId(item);
+    const tree = item.view?.tree;
+    return tree && prefs.sidebar.activeViews?.includes(key) && !prefs.sidebar.hidden.includes(key) ? [{ key, tree }] : [];
+  }) : [];
+  const primary = providers.find(p => p.tree.replaceMemoList) ?? providers[0];
+  const options = primary?.tree.options;
+  const expansion = useTreeExpansion(prefs.sidebarStorageKey + ".tree." + primary?.key, options, primary ? notebookId : null);
+  const treeMode = editorActive && Boolean(notebookId) && providers.some(p => p.tree.replaceMemoList);
+  const inline = !treeMode && (inlineRequested || (allowDocks && prefs.inlineList))
     && !desktopNotebookSidebarCollapsed && rightView === "editor"
     && memoView === "notebook" && !selectedTag && selection.selectedNotebookId !== null;
   const target = inline ? host : null;
+  useEffect(() => {
+    if (!target) return;
+    const frame = requestAnimationFrame(() => target.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
   const placeList = (list: React.ReactElement) => target ? createPortal(list, target) : list;
 
   return (
     <>
       <aside
         id="edgeever-notebook-sidebar"
+        data-tree-layout={treeMode || undefined}
         className={cn(
           "edgeever-workspace-sidebar relative min-h-0 overflow-hidden border-r",
           desktopFocusModeActive
@@ -192,10 +221,17 @@ export const WorkspaceSidebarAndList = ({
       >
         {(runtime.isDesktop || visibleActivePane === "notebooks") && (
           <Suspense fallback={<PaneLoadingFallback label={t("workspace.loading.notebooks")} />}>
+            <PluginTreeContext.Provider value={providers.length ? {
+              providers, repository, expansion, options, selectedNote: noteId, search: treeMode ? search : "",
+              filter: memoFilterMode, sort: memoSortMode, hideRowPages: queries.hideRowPages,
+            } : null}>
             <NotebookPane
-              listHost={inline ? setHost : undefined}
+              onTreeSearch={treeMode && (options?.showSearch !== false || Boolean(search)) ? nav.handleSearchChange : undefined}
               inlineList={prefs.inlineList}
-              onToggleInlineList={runtime.isDesktop ? prefs.toggleInlineList : undefined}
+              onToggleInlineList={runtime.isDesktop && !primary?.tree.replaceMemoList && !inlineRequested ? prefs.toggleInlineList : undefined}
+              listHost={inline ? setHost : undefined}
+              onChangeSidebar={prefs.updateSidebar}
+              allowDocks={allowDocks}
               sidebar={prefs.sidebar}
               notebooks={queries.notebooks}
               isLoading={queries.notebooksQuery.isLoading}
@@ -251,6 +287,7 @@ export const WorkspaceSidebarAndList = ({
               onToggleCollapsed={() => prefs.setNotebookSidebarCollapsed(!prefs.notebookSidebarCollapsed)}
               collapseShortcutLabel={formatShortcutBinding(prefs.shortcutSettings.toggleSidebar)}
             />
+            </PluginTreeContext.Provider>
           </Suspense>
         )}
         {!desktopNotebookSidebarCollapsed && (
@@ -270,7 +307,7 @@ export const WorkspaceSidebarAndList = ({
         )}
       </aside>
 
-      {placeList(<section
+      {!treeMode && placeList(<section
         className={cn(
           target && "h-full",
           "edgeever-workspace-memo-list relative min-w-0 overflow-hidden border-r",
@@ -282,6 +319,7 @@ export const WorkspaceSidebarAndList = ({
         )}
       >
         <MemoListPane
+          inline={Boolean(target)}
           notebook={selectedTag ? null : queries.selectedNotebook}
           selectedTag={selectedTag}
           notebooks={queries.notebooks}

@@ -21,13 +21,30 @@ import {
   type DesktopFocusWidth,
   type ShortcutSettings,
 } from "@/lib/app-helpers";
-import { defaultSidebar, sidebarStorageKey, type SidebarPreference } from "@/lib/sidebar-preference";
+import { defaultSidebar, parsePreferences, sidebarStorageKey, type SidebarPreference } from "@/lib/sidebar-preference";
+
+const readSidebar = (key: string): SidebarPreference => {
+  try {
+    const stored = localStorage.getItem(key);
+    if (!stored) return defaultSidebar;
+    const value = JSON.parse(stored);
+    return parsePreferences(value);
+  } catch (error) {
+    console.warn("Could not read sidebar preferences", error);
+  }
+  // As with other workspace preferences, restricted storage must not block startup.
+  return defaultSidebar;
+};
 
 export const useWorkspacePreferences = (scope: string) => {
   const key = sidebarStorageKey(scope);
   const treeKey = `${key}:inline-list`;
   const [inlineList, setInlineList] = useState(() => {
-    try { return localStorage.getItem(treeKey) === "1"; } catch { return false; }
+    try {
+      const stored = localStorage.getItem(treeKey);
+      if (stored !== null) return stored === "1";
+      return JSON.parse(localStorage.getItem(`edgeever:web-workspace:${scope}`) ?? "null")?.layout === "tree";
+    } catch { return false; }
   });
   const toggleInlineList = () => {
     const next = !inlineList;
@@ -36,19 +53,9 @@ export const useWorkspacePreferences = (scope: string) => {
       // The current session can still switch layouts without persistent storage.
     }
   };
-  const [sidebar, setSidebar] = useState<SidebarPreference>(() => {
-    try {
-      const stored = localStorage.getItem(key);
-      if (!stored) return defaultSidebar;
-      const value = JSON.parse(stored);
-      if ([value?.navigation, value?.shortcuts, value?.hidden].every(Array.isArray)) return value;
-      console.warn("Invalid sidebar preferences");
-    } catch (error) {
-      console.warn("Could not read sidebar preferences", error);
-    }
-    // As with other workspace preferences, restricted storage must not block startup.
-    return defaultSidebar;
-  });
+  const [saved, setSaved] = useState(() => ({ key, sidebar: readSidebar(key) }));
+  if (saved.key !== key) setSaved({ key, sidebar: readSidebar(key) });
+  const sidebar = saved.sidebar;
   const updateSidebar = (next: SidebarPreference) => {
     try {
       if (next === defaultSidebar) localStorage.removeItem(key);
@@ -57,7 +64,7 @@ export const useWorkspacePreferences = (scope: string) => {
       // Keep the current workspace usable when browser storage is restricted.
       console.warn("Could not save sidebar preferences", error);
     }
-    setSidebar(next);
+    setSaved({ key, sidebar: next });
   };
 
   const [imageCompressionEnabled, setImageCompressionEnabled] = useState(readImageCompressionPreference);
@@ -111,6 +118,7 @@ export const useWorkspacePreferences = (scope: string) => {
   }, [setNotebookSidebarWidth]);
 
   return {
+    sidebarStorageKey: key,
     sidebar,
     updateSidebar,
     inlineList,

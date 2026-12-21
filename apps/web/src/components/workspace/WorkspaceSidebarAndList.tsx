@@ -96,6 +96,7 @@ type WorkspaceSidebarAndListProps = {
   setCreatedMemoEditId: Dispatch<SetStateAction<string | null>>;
   setRightView: Dispatch<SetStateAction<WorkspaceRightView>>;
   setActivePane: Dispatch<SetStateAction<Pane>>;
+  onShowAllNotes: () => void;
   onOpenResetDemo: () => void;
   enterMemoSelectionMode: () => void;
   clearPendingCreatedMemo: () => void;
@@ -159,6 +160,7 @@ export const WorkspaceSidebarAndList = ({
   setCreatedMemoEditId,
   setRightView,
   setActivePane,
+  onShowAllNotes,
   onOpenResetDemo,
   enterMemoSelectionMode,
   clearPendingCreatedMemo,
@@ -213,7 +215,7 @@ export const WorkspaceSidebarAndList = ({
               onDeleteNotebook={mutations.handleDeleteNotebook}
               onMoveNotebook={mutations.handleMoveNotebook}
               onMoveMemos={selectionActions.handleMoveDraggedMemos}
-              onBackToList={nav.handleSelectAllMemos}
+              onBackToList={onShowAllNotes}
               isPluginPanelActive={rightView === "plugin-panel"}
               showSharedWithMe={queries.showSharedWithMeEntry}
               onOpenSharedWithMe={nav.handleOpenSharedWithMe}

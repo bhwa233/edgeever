@@ -17,7 +17,7 @@ test("existing workspace settings keep the inline list, category rules and noteb
   await toolbar.getByRole("button", { name: "功能演示", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Feature Demos" })).toBeVisible();
   await page.getByRole("menuitem", { name: "功能演示", exact: true }).hover();
-  await expect(page.getByRole("menuitem", { name: /^交付追踪/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^功能全景/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await sidebar.getByRole("button", { name: "新建笔记 · 功能演示" }).click();
   await expect(page.getByRole("menuitem", { name: "普通笔记" })).toBeVisible();

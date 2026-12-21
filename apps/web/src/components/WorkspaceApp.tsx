@@ -789,7 +789,6 @@ export const WorkspaceApp = ({
           )}
           <main
             className={cn(
-              smart.visible && "[&>.edgeever-workspace-memo-list]:hidden",
               "edgeever-workspace-grid grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)]",
               desktopFocusModeActive
                 ? "edgeever-workspace-grid--focus"
@@ -859,6 +858,7 @@ export const WorkspaceApp = ({
               setCreatedMemoEditId={setCreatedMemoEditId}
               setRightView={setRightView}
               setActivePane={setActivePane}
+              smartVisible={smart.visible}
               onShowAllNotes={() => {
                 nav.handleSelectAllMemos();
                 if (runtime.isDesktop) {
@@ -877,6 +877,7 @@ export const WorkspaceApp = ({
             {smart.visible ? (
               <Suspense fallback={null}>
                 <SmartNotesWorkspace state={smart} scope={localDataScope} queries={queries}
+                  search={search} onSearch={nav.handleSearchChange}
                   onOpen={nav.handleOpenQuickSwitcherMemo} />
               </Suspense>
             ) : <WorkspaceRightPane

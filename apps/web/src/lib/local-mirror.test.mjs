@@ -70,6 +70,22 @@ afterEach(async () => {
 });
 
 describe("local mirror", () => {
+  test("a new search does not reuse the previous category page order", async () => {
+    const scope = "category-search";
+    const seed = await createLocalMemo(scope, { notebookId: "first", title: "Alpha start" });
+    await localDb.memos.bulkPut([
+      { ...seed, scope, id: "alpha", title: "Alpha end" },
+      { ...seed, scope, id: "beta", title: "Beta" },
+    ]);
+    const order = { key: "", ids: [] };
+    const options = { scope: "all-notes", category: { rules: [] }, limit: 1 };
+    const first = await listLocalMemos(scope, { ...options, q: "Alpha" }, order);
+    expect(first.totalCount).toBe(2);
+    const next = await listLocalMemos(scope, { ...options, q: "Beta", offset: 1 }, order);
+    expect(next.memos).toEqual([]);
+    expect(next.totalCount).toBe(1);
+  });
+
   test("home multi-sort runs before paging and overrides automatic pin priority", async () => {
     const scope = "home-sort";
     const seed = await createLocalMemo(scope, { notebookId: "first", title: "B" });

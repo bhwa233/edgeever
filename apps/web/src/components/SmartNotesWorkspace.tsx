@@ -1,3 +1,4 @@
+import { Input } from "./ui/input";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -12,13 +13,15 @@ import { TableGrid, gridCell } from "./TableGrid";
 import { Button } from "./ui/button";
 
 type Props = {
+  search: string;
+  onSearch: (query: string) => void;
   state: ReturnType<typeof useSmartNotes>;
   scope: string;
   queries: ReturnType<typeof useWorkspaceQueries>;
   onOpen: (memo: MemoSummary) => void;
 };
 
-export default function SmartNotesWorkspace({ state, scope, queries, onOpen }: Props) {
+export default function SmartNotesWorkspace({ state, scope, queries, search, onSearch, onOpen }: Props) {
   const { t, i18n } = useTranslation();
   const { category, categories, setCategories, positions } = state;
   const { notebooks, defaultMemoNotebookId, hideRowPages } = queries;
@@ -38,12 +41,12 @@ export default function SmartNotesWorkspace({ state, scope, queries, onOpen }: P
     visitTimes: sorts.some(sort => sort.fieldId === "visited") ? visited : undefined,
   };
   const local = useInfiniteQuery({
-    queryKey: ["smart-notes", scope, params, filter, hideRowPages, queries.memosQuery.dataUpdatedAt],
+    queryKey: ["smart-notes", scope, params, search, filter, hideRowPages, queries.memosQuery.dataUpdatedAt],
     initialPageParam: 0,
     networkMode: "always",
     queryFn: async ({ pageParam }) => {
       if (!await isLocalMirrorInitialized(scope)) return null;
-      return listLocalMemos(scope, { scope: "all-notes", filter, hideRowPages, category: params, offset: pageParam, limit: 100 }, order.current);
+      return listLocalMemos(scope, { scope: "all-notes", q: search, filter, hideRowPages, category: params, offset: pageParam, limit: 100 }, order.current);
     },
     getNextPageParam: page => page?.nextCursor ? Number(page.nextCursor) : undefined,
   });
@@ -53,7 +56,7 @@ export default function SmartNotesWorkspace({ state, scope, queries, onOpen }: P
     ? sortCategory(filterMemos(queries.memos, filter).filter(memo => matchesCategory(memo, params)), params)
     : local.data?.pages.flatMap(page => page?.memos ?? []) ?? [];
   const source = fallback ? queries.memosQuery : local;
-  const positionKey = JSON.stringify([category.id, category.rules, category.any, filter, sorts]);
+  const positionKey = JSON.stringify([category.id, category.rules, category.any, search, filter, sorts]);
   const waiting = source.isPending;
   useLayoutEffect(() => {
     if (waiting) return;
@@ -64,8 +67,8 @@ export default function SmartNotesWorkspace({ state, scope, queries, onOpen }: P
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const render = (memo: MemoSummary, id: string) => {
     switch (id) {
-      case "title": return <button type="button" className="block w-full truncate text-left font-medium hover:underline"
-        onClick={() => onOpen(memo)}>{getMemoDisplayTitle(memo.title, t("common.untitledMemo"))}</button>;
+      case "title": return <article data-memo-id={memo.id}><button type="button" className="block w-full truncate text-left font-medium hover:underline"
+        onClick={() => onOpen(memo)}>{getMemoDisplayTitle(memo.title, t("common.untitledMemo"))}</button></article>;
       case "notebook": return paths[memo.notebookId];
       case "tags": return memo.tags.join(", ");
       case "kind": return t("smartNotes." + noteKind(memo));
@@ -81,6 +84,8 @@ export default function SmartNotesWorkspace({ state, scope, queries, onOpen }: P
     <section data-smart-notes="" className="flex min-h-0 min-w-0 flex-col gap-3 bg-card px-5 py-6 text-foreground xl:px-10">
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">{t("notebookPane.allMemos")}</h1>
+        <Input type="search" className="mx-3 max-w-xs" value={search} onChange={event => onSearch(event.target.value)}
+          aria-label={t("memoList.searchPlaceholder")} placeholder={t("memoList.searchPlaceholder")} />
         <Button variant="outline" size="sm" onClick={state.close}>{t("memoList.compactList")}</Button>
       </header>
       <div className="flex items-center gap-2">

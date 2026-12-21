@@ -319,7 +319,7 @@ export const listLocalMemos = async (
 
   // Keep only the ordered IDs between pages. A first-page refresh always rebuilds the order.
   const orderKey = (listScope || hideRows)
-    && JSON.stringify([scope, listScope, notebookIds, params.sort, params.filter, hideRows, params.category, ...excluded]);
+    && JSON.stringify([scope, listScope, notebookIds, params.q, params.sort, params.filter, hideRows, params.category, ...excluded]);
   if (order && order.key === orderKey && offset > 0) {
     const keys = order.ids.slice(offset, offset + limit).map((id): [string, string] => [scope, id]);
     const page = await localDb.memos.bulkGet(keys);

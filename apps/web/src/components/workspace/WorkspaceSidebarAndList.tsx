@@ -99,6 +99,7 @@ type WorkspaceSidebarAndListProps = {
   setCreatedMemoEditId: Dispatch<SetStateAction<string | null>>;
   setRightView: Dispatch<SetStateAction<WorkspaceRightView>>;
   setActivePane: Dispatch<SetStateAction<Pane>>;
+  smartVisible: boolean;
   onShowAllNotes: () => void;
   onOpenResetDemo: () => void;
   enterMemoSelectionMode: () => void;
@@ -163,6 +164,7 @@ export const WorkspaceSidebarAndList = ({
   setCreatedMemoEditId,
   setRightView,
   setActivePane,
+  smartVisible,
   onShowAllNotes,
   onOpenResetDemo,
   enterMemoSelectionMode,
@@ -307,7 +309,7 @@ export const WorkspaceSidebarAndList = ({
         )}
       </aside>
 
-      {!treeMode && placeList(<section
+      {!smartVisible && !treeMode && placeList(<section
         className={cn(
           target && "h-full",
           "edgeever-workspace-memo-list relative min-w-0 overflow-hidden border-r",

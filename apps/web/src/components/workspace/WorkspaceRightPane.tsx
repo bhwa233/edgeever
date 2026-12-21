@@ -1,3 +1,4 @@
+import { WebWorkspaceToolbar } from "../WebWorkspaceToolbar";
 import { Suspense, type Dispatch, type SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import * as m from "motion/react-m";
@@ -194,6 +195,8 @@ export const WorkspaceRightPane = ({
   onRegisterPendingEditorSave,
 }: WorkspaceRightPaneProps) => {
   const { t } = useTranslation();
+  const showPath = runtime.isDesktop && !desktopFocusModeActive && prefs.inlineList
+    && rightView === "editor" && memoView === "notebook" && Boolean(selection.selectedNotebookId);
 
   const memoSelectionActionBar = memoSelectionModeActive ? (
     <MemoSelectionActionBar
@@ -286,7 +289,11 @@ export const WorkspaceRightPane = ({
     >
       {shouldRenderRightPane && (
         <Suspense fallback={<PaneLoadingFallback label={rightPaneLoadingLabel} />}>
-          <m.div key={rightView} className="h-full min-h-0 min-w-0" {...paneEnterMotion}>
+          {showPath && <WebWorkspaceToolbar notebooks={queries.notebooksQuery.data?.notebooks ?? []}
+            notebookId={selection.selectedNotebookId} title={queries.selectedMemo?.title} repository={repository}
+            sort={memoSortMode} onOpen={nav.handleOpenQuickSwitcherMemo}
+            onCreate={queries.canCreateMemo ? mutations.handleCreateMemo : undefined} />}
+          <m.div key={rightView} className={cn("min-h-0 min-w-0", showPath ? "h-[calc(100%-2.5rem)]" : "h-full")} {...paneEnterMotion}>
             {rightView === "settings" ? (
               <SettingsPane
                 pluginHost={plugin.pluginHost}

@@ -1,3 +1,5 @@
+import { CreateMemoMenu } from "./CreateMemoMenu";
+import type { NoteCreateKind } from "@edgeever/shared";
 import {
   lazy,
   Suspense,
@@ -225,7 +227,7 @@ export const MemoListPane = ({
   onBackFromTrash: () => void;
   onClearTag: () => void;
   onSyncMemos: () => void;
-  onCreateMemo: () => void;
+  onCreateMemo: (kind?: NoteCreateKind) => void;
   onImportMarkdownFiles: (files: File[]) => void;
   isSyncingMemos: boolean;
   canSyncMemos: boolean;
@@ -722,10 +724,12 @@ export const MemoListPane = ({
                   : t("memoList.emptyDescription")}
             </div>
             {canCreateMemo && view !== "trash" && view !== "shared" && (
-              <Button className="mt-4 justify-center" size="sm" variant="solid" onClick={() => onCreateMemo()} disabled={isCreating}>
-                <FilePlus2 className="h-4 w-4" />
-                {t("memoList.newMemo")}
-              </Button>
+              <CreateMemoMenu onCreateMemo={onCreateMemo}>
+                <Button className="mt-4 justify-center" size="sm" variant="solid" disabled={isCreating}>
+                  <FilePlus2 className="h-4 w-4" />
+                  {t("memoList.newMemo")}
+                </Button>
+              </CreateMemoMenu>
             )}
           </div>
         ) : (

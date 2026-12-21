@@ -89,7 +89,7 @@ describe("empty memo list creation", () => {
   test("does not forward the React click event as a memo kind", () => {
     const source = readMemoListPaneSource();
 
-    expect(source).toContain('onClick={() => onCreateMemo()} disabled={isCreating}');
+    expect(source).toContain('<CreateMemoMenu onCreateMemo={onCreateMemo}>');
     expect(source).not.toContain('onClick={onCreateMemo} disabled={isCreating}');
   });
 });

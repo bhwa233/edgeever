@@ -560,8 +560,7 @@ export function useWorkspaceMutations({
     setNotebookDeleteConfirmation(notebook);
   };
 
-  const handleCreateMemo = (kind?: NoteCreateKind) => {
-    const targetNotebookId = createMemoNotebookId;
+  const handleCreateMemo = (kind?: NoteCreateKind, targetNotebookId = createMemoNotebookId) => {
 
     if (!targetNotebookId || memoView === "trash") {
       return;

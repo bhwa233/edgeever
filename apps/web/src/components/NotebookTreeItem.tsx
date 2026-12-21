@@ -1,3 +1,5 @@
+import { CreateMemoMenu } from "./CreateMemoMenu";
+import type { NoteCreateKind } from "@edgeever/shared";
 import { PluginTreeChildren, PluginTreeContext } from "./plugins/PluginTreeChildren";
 import { useContext, lazy, Suspense, useState, useEffect, useRef, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,6 +37,7 @@ export const NotebookTreeItem = ({
   depth,
   selectedNotebookId,
   listHost,
+  onCreateMemo,
   onSelect,
   onCreateNotebook,
   onRenameNotebook,
@@ -57,6 +60,7 @@ export const NotebookTreeItem = ({
   node: NotebookNode;
   depth: number;
   selectedNotebookId: string | null;
+  onCreateMemo?: (kind: NoteCreateKind | undefined, notebookId: string) => void;
   listHost?: (node: HTMLDivElement | null) => void;
   onSelect: (notebookId: string) => void;
   onCreateNotebook: (parentId?: string | null) => void;
@@ -334,6 +338,14 @@ export const NotebookTreeItem = ({
                   {formatNotebookMemoCount({ directCount: node.directMemoCount, totalCount: node.memoCount, hasChildren: hasFolders }, showDescendantNotes)}
                 </span>
               </button>
+            {onCreateMemo && (
+              <CreateMemoMenu onCreateMemo={kind => onCreateMemo(kind, node.id)}>
+                <button type="button" aria-label={t("notebookPane.newMemo") + " · " + node.name}
+                  className="edgeever-reveal-on-touch flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 hover:bg-slate-100 group-hover:opacity-100 focus:opacity-100 data-[state=open]:opacity-100">
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </CreateMemoMenu>
+            )}
             <div ref={actionsRef} className="relative shrink-0">
                 <TooltipProvider><Tooltip><TooltipTrigger asChild>
                   <button
@@ -563,6 +575,7 @@ export const NotebookTreeItem = ({
               depth={depth + 1}
               selectedNotebookId={selectedNotebookId}
               listHost={listHost}
+              onCreateMemo={onCreateMemo}
               onSelect={onSelect}
               onCreateNotebook={onCreateNotebook}
               onRenameNotebook={onRenameNotebook}

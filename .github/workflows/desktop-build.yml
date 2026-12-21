@@ -30,45 +30,30 @@ jobs:
       asset_ready: ${{ steps.plan.outputs.asset_ready }}
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
       rebuild: ${{ steps.plan.outputs.rebuild }}
-      target_commitish: ${{ steps.target.outputs.ref || github.sha }}
     steps:
-      - name: Resolve Draft Release target
-        id: target
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          release="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,targetCommitish)"
-          test "$(jq -r '.isDraft' <<<"$release")" = "true"
-          test "$(jq -r '.isPrerelease' <<<"$release")" = "false"
-          test "$(jq -r '.tagName' <<<"$release")" = "$RELEASE_TAG"
-          target_commitish="$(jq -r '.targetCommitish' <<<"$release")"
-          test -n "$target_commitish"
-          echo "ref=$target_commitish" >> "$GITHUB_OUTPUT"
-
       - name: Check out source
         uses: actions/checkout@v5
         with:
-          ref: ${{ steps.target.outputs.ref || github.sha }}
           fetch-depth: 0
 
       - name: Validate Draft Release target
         if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-          TARGET_COMMITISH: ${{ steps.target.outputs.ref }}
         run: |
           expected_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
           test "$RELEASE_TAG" = "v${expected_version}"
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "${TARGET_COMMITISH}^{commit}")"
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = "true"
+          target_commitish="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq '.targetCommitish')"
+          test "$(git rev-parse "${target_commitish}^{commit}")" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
 
       - name: Compare with previous formal release
         id: plan
         env:
           CURRENT_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
           GH_TOKEN: ${{ github.token }}
-          HEAD_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || steps.target.outputs.ref || github.sha }}
+          HEAD_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
         run: |
           mapfile -t release_tags < <(
             gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
@@ -188,8 +173,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -450,8 +433,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -621,8 +602,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -863,8 +842,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Download platform-specific assets
         uses: actions/download-artifact@v7
@@ -920,8 +897,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Download Windows release assets
         env:
@@ -960,8 +935,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
-        with:
-          ref: ${{ needs.release-plan.outputs.target_commitish || github.sha }}
 
       - name: Download Linux release assets
         env:

@@ -1,3 +1,4 @@
+import { CreateMemoMenu } from "./CreateMemoMenu";
 import { PluginTreeContext } from "./plugins/PluginTreeChildren";
 import { Input } from "./ui/input";
 import { PluginDock } from "./plugins/PluginDock";
@@ -158,7 +159,7 @@ export const NotebookPane = ({
   onOpenTrash: () => void;
   onEmptyTrash: () => void;
   onOpenSettings: () => void;
-  onCreateMemo: (kind?: NoteCreateKind) => void;
+  onCreateMemo: (kind?: NoteCreateKind, notebookId?: string) => void;
   canCreateMemo: boolean;
   isCreatingMemo: boolean;
   syncSummary: SyncQueueSummary;
@@ -456,18 +457,19 @@ export const NotebookPane = ({
 
       <div className="hidden shrink-0 px-3 pb-1.5 pt-1 lg:block">
         <div className="edgeever-create-memo-split flex overflow-hidden rounded-xl border border-slate-200/90 bg-card shadow-[0_4px_12px_rgba(15,23,42,0.05)] transition-shadow duration-200 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)]">
-          <button
-            className="group flex h-10 max-w-[calc(100%-2.25rem)] shrink-0 items-center gap-2 px-2 text-left transition-colors duration-150 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            type="button"
-            aria-label={t("notebookPane.newMemo")}
-            onClick={() => onCreateMemo()}
-            disabled={!canCreateMemo || isCreatingMemo}
-          >
-            <span className="edgeever-create-memo-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full shadow-[0_4px_10px_rgb(var(--edgeever-theme-create-memo-button-rgb,var(--brand-green-rgb))/0.22)] transition-transform duration-150 group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-slate-900/20 group-focus-visible:ring-offset-2">
-              <Plus className="h-4 w-4" />
-            </span>
-            <span className="whitespace-nowrap text-xs font-semibold text-slate-950">{t("notebookPane.newMemo")}</span>
-          </button>
+          <CreateMemoMenu onCreateMemo={onCreateMemo} onOpenTemplates={showTemplateEntry ? onOpenTemplates : undefined} onOpenImport={onOpenImport}>
+            <button
+              className="group flex h-10 max-w-[calc(100%-2.25rem)] shrink-0 items-center gap-2 px-2 text-left transition-colors duration-150 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              aria-label={t("notebookPane.newMemo")}
+              disabled={!canCreateMemo || isCreatingMemo}
+            >
+              <span className="edgeever-create-memo-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full shadow-[0_4px_10px_rgb(var(--edgeever-theme-create-memo-button-rgb,var(--brand-green-rgb))/0.22)] transition-transform duration-150 group-hover:scale-[1.03] group-focus-visible:ring-2 group-focus-visible:ring-slate-900/20 group-focus-visible:ring-offset-2">
+                <Plus className="h-4 w-4" />
+              </span>
+              <span className="whitespace-nowrap text-xs font-semibold text-slate-950">{t("notebookPane.newMemo")}</span>
+            </button>
+          </CreateMemoMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -592,6 +594,7 @@ export const NotebookPane = ({
                 node={node}
                 depth={0}
                 listHost={listHost}
+                onCreateMemo={canCreateMemo && !isCreatingMemo ? onCreateMemo : undefined}
                 selectedNotebookId={isPluginPanelActive ? null : selectedNotebookId}
                 onSelect={onSelect}
                 onCreateNotebook={onCreateNotebook}
@@ -622,20 +625,16 @@ export const NotebookPane = ({
         <TooltipProvider delayDuration={0} skipDelayDuration={0}>
           <div className="flex min-h-0 flex-1 flex-col items-center px-1.5 pt-4" data-notebook-sidebar-rail>
             <div className="flex shrink-0 flex-col items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full shadow-[0_3px_8px_rgb(var(--edgeever-theme-create-memo-button-rgb,var(--brand-green-rgb))/0.24)] transition-transform duration-150 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    aria-label={t("notebookPane.newMemo")}
-                    onClick={() => onCreateMemo()}
-                    disabled={!canCreateMemo || isCreatingMemo}
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">{t("notebookPane.newMemo")}</TooltipContent>
-              </Tooltip>
+              <CreateMemoMenu onCreateMemo={onCreateMemo} onOpenTemplates={showTemplateEntry ? onOpenTemplates : undefined} onOpenImport={onOpenImport}>
+                <button
+                  type="button"
+                  className="edgeever-create-memo-icon flex h-8 w-8 items-center justify-center rounded-full shadow-[0_3px_8px_rgb(var(--edgeever-theme-create-memo-button-rgb,var(--brand-green-rgb))/0.24)] transition-transform duration-150 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label={t("notebookPane.newMemo")}
+                  disabled={!canCreateMemo || isCreatingMemo}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </CreateMemoMenu>
               <DropdownMenu>
                 <Tooltip>
                   <TooltipTrigger asChild>

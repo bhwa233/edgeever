@@ -18,7 +18,7 @@ test("keeps proactive AI out of primary navigation", () => {
   expect(entries).not.toContain('t("companion.navTitle")');
   expect(entries).not.toContain("onOpenCompanion");
   expect(entries).not.toContain('t("todoReminders.navTitle")');
-  expect(entries).toContain("pluginSnapshot.sidebarItems.map");
+  expect(entries).toContain("pluginSnapshot.sidebarItems.filter(item => !item.view || (allowDocks && !item.view.tree)).map");
 });
 
 test("keeps the desktop create-note control compact with one neutral outline", () => {
@@ -161,7 +161,7 @@ describe("NotebookPane tree expansion persistence", () => {
     expect(source).toContain("readNotebookTreeCollapsedIdsPreference");
     expect(source).toContain("writeNotebookTreeCollapsedIdsPreference(collapsedNotebookIds)");
     expect(source).toContain("collapsedNotebookIds={collapsedNotebookIds}");
-    expect(treeItemSource).toContain("const open = !collapsedNotebookIds.has(node.id)");
+    expect(treeItemSource).toContain("const open = hasFolders ? !collapsedNotebookIds.has(node.id) : expanded");
     expect(treeItemSource).not.toContain("const [open, setOpen] = useState(true)");
     expect(treeItemSource).not.toContain("if (hasSelectedDescendant) {");
   });

@@ -70,6 +70,22 @@ afterEach(async () => {
 });
 
 describe("local mirror", () => {
+  test("a new search does not reuse the previous category page order", async () => {
+    const scope = "category-search";
+    const seed = await createLocalMemo(scope, { notebookId: "first", title: "Alpha start" });
+    await localDb.memos.bulkPut([
+      { ...seed, scope, id: "alpha", title: "Alpha end" },
+      { ...seed, scope, id: "beta", title: "Beta" },
+    ]);
+    const order = { key: "", ids: [] };
+    const options = { scope: "all-notes", category: { rules: [] }, limit: 1 };
+    const first = await listLocalMemos(scope, { ...options, q: "Alpha" }, order);
+    expect(first.totalCount).toBe(2);
+    const next = await listLocalMemos(scope, { ...options, q: "Beta", offset: 1 }, order);
+    expect(next.memos).toEqual([]);
+    expect(next.totalCount).toBe(1);
+  });
+
   test("home multi-sort runs before paging and overrides automatic pin priority", async () => {
     const scope = "home-sort";
     const seed = await createLocalMemo(scope, { notebookId: "first", title: "B" });
@@ -106,30 +122,6 @@ describe("local mirror", () => {
     const recent = await listLocalMemos(scope, { category: { rules: [], visited: { first: 1, second: 2 } }, limit: 1 });
     expect(recent.totalCount).toBe(2);
     expect(recent.memos[0].id).toBe("second");
-  });
-
-  test("tree pagination reads a branch once and only fetches the next IDs across pages", async () => {
-    const scope = "tree";
-    const seed = await createLocalMemo(scope, { notebookId: "branch", title: "Note" });
-    await localDb.memos.bulkPut(Array.from({ length: 300 }, (_, i) => ({
-      ...seed, scope: i === 299 ? "other" : scope, id: String(i), notebookId: i < 104 || i === 299 ? "branch" : "unrelated",
-    })));
-    const reads = [];
-    const record = row => { if (row) reads.push(row.id); return row; };
-    localDb.memos.hook("reading", record);
-    try {
-      const first = await listLocalMemos(scope, { notebookId: "branch", treeOrder: null, includeTotal: false });
-      expect(first.treeOrder).toHaveLength(105);
-      expect(reads.length).toBeLessThanOrEqual(106);
-      reads.length = 0;
-      const second = await listLocalMemos(scope, { notebookId: "branch", treeOrder: first.treeOrder, offset: Number(first.nextCursor) });
-      const last = await listLocalMemos(scope, { notebookId: "branch", treeOrder: first.treeOrder, offset: Number(second.nextCursor) });
-      expect(reads).toHaveLength(55);
-      expect(last.nextCursor).toBeNull();
-      expect([...first.memos, ...second.memos, ...last.memos].map(row => row.id)).toEqual(first.treeOrder);
-    } finally {
-      localDb.memos.hook("reading").unsubscribe(record);
-    }
   });
 
   test("records a durable mapping when a new memo receives its remote id", async () => {
@@ -769,6 +761,79 @@ describe("local mirror", () => {
     expect(listed.resources.map((item) => item.id)).toEqual(["res-note-attachment"]);
     expect(listed.summary).toEqual({ totalCount: 1, totalBytes: 512, imageCount: 0, attachmentCount: 1 });
     expect((await getLocalResource(scope, "res-wb-scene"))?.id).toBe("res-wb-scene");
+  });
+
+  test("excludes internal embedded canvas snapshots from listLocalResources while keeping getLocalResource", async () => {
+    const scope = createLocalDataScope("https://demo.edgeever.org", "user-2");
+    await putLocalMemo(scope, {
+      id: "memo-ec",
+      notebookId: "nb-1",
+      title: "Rich with canvas",
+      excerpt: "",
+      tags: [],
+      isPinned: false,
+      isArchived: false,
+      isDeleted: false,
+      revision: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      deletedAt: null,
+      contentJson: {
+        type: "doc",
+        content: [
+          {
+            type: "edgeeverEmbeddedCanvas",
+            attrs: { kind: "whiteboard", resourceId: "res-ec-scene", previewResourceId: "res-ec-preview" },
+          },
+        ],
+      },
+      contentMarkdown: "![Whiteboard](/api/v1/resources/res-ec-preview/blob)",
+      contentText: "",
+      contentHash: "hash-ec",
+      sourceMemoIds: [],
+      mergeSourceCount: 0,
+      mergedIntoMemoId: null,
+    });
+    await putLocalResource(scope, {
+      id: "res-ec-scene",
+      memoId: "memo-ec",
+      originalMemoId: null,
+      kind: "attachment",
+      mimeType: "application/vnd.excalidraw+json",
+      filename: "embedded-canvas.excalidraw",
+      byteSize: 128,
+      sha256: "ec1",
+      width: null,
+      height: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      url: "/api/v1/resources/res-ec-scene/blob",
+      memoTitle: "Rich with canvas",
+      memoExcerpt: "",
+      memoDeleted: false,
+    });
+    await putLocalResource(scope, {
+      id: "res-ec-preview",
+      memoId: "memo-ec",
+      originalMemoId: null,
+      kind: "image",
+      mimeType: "image/png",
+      filename: "embedded-canvas-preview.png",
+      byteSize: 256,
+      sha256: "ec2",
+      width: 200,
+      height: 150,
+      createdAt: "2026-01-01T00:00:01.000Z",
+      updatedAt: "2026-01-01T00:00:01.000Z",
+      url: "/api/v1/resources/res-ec-preview/blob",
+      memoTitle: "Rich with canvas",
+      memoExcerpt: "",
+      memoDeleted: false,
+    });
+
+    const listed = await listLocalResources(scope);
+    expect(listed.resources).toEqual([]);
+    expect((await getLocalResource(scope, "res-ec-scene"))?.id).toBe("res-ec-scene");
   });
 
   test("identifies both Web local_ and Desktop memo_local_ temporary IDs", () => {

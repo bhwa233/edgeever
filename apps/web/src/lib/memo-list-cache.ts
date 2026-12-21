@@ -1,8 +1,25 @@
-import { matchesCategory, sortCategory, type CategoryQuery } from "./web-categories";
+import type { MemoFilterMode, MemoSortMode, MemoView } from "./app-helpers";
 import type { QueryClient } from "@tanstack/react-query";
 import { compareMemoTitleOrder } from "@edgeever/shared/memo-title";
 import { type MemoSummary } from "@edgeever/shared";
 import { isNativeDesktopRuntime } from "./runtime";
+
+// The cache update routines below also read these positional fields.
+export const memoListQueryKey = (input: {
+  view: MemoView;
+  notebookId: string | null;
+  search: string;
+  filter: MemoFilterMode;
+  sort: MemoSortMode;
+  notebookIds: string[];
+  tag: string | null;
+  scope?: "all-notes";
+  hiddenNotebookIds?: string[];
+  hideRowPages: boolean;
+}) => [
+  "memos", input.view, input.notebookId, input.search, input.filter, input.sort,
+  input.notebookIds, input.tag, input.scope, input.scope ? input.hiddenNotebookIds : undefined, input.hideRowPages,
+];
 
 export type MemoListQueryData = {
   pages: Array<{
@@ -28,8 +45,6 @@ const memoMatchesFilter = (memo: MemoSummary, filterMode: unknown) => {
 
   return true;
 };
-
-const categoryQuery = (key: readonly unknown[]) => key[8] === "category" ? key[9] as CategoryQuery : undefined;
 
 const memoMatchesStaticListConstraints = (memo: MemoSummary, queryKey: readonly unknown[]) => {
   const [, view, notebookId, , filterMode] = queryKey;
@@ -59,8 +74,7 @@ const memoMatchesStaticListConstraints = (memo: MemoSummary, queryKey: readonly 
     return false;
   }
 
-  const category = categoryQuery(queryKey);
-  return memoMatchesFilter(memo, filterMode) && (!category || matchesCategory(memo, category));
+  return memoMatchesFilter(memo, filterMode);
 };
 
 const hasSearchConstraint = (queryKey: readonly unknown[]) =>
@@ -77,8 +91,6 @@ export const sortTitleMemoSummaries = (memos: MemoSummary[], sortMode: "title-as
   [...memos].sort((left, right) => compareTitleMemoSummaries(left, right, sortMode, prioritizePinned));
 
 const sortMemoSummariesForList = (memos: MemoSummary[], queryKey: readonly unknown[]) => {
-  const category = categoryQuery(queryKey);
-  if (category?.visited || category?.sorts?.length) return sortCategory([...memos], category);
   const sortMode = queryKey[5];
   const prioritizePinned = queryKey[1] !== "trash";
   if ((sortMode === "title-asc" || sortMode === "title-desc")) {
@@ -242,6 +254,7 @@ const mergeMemoSummaryInLists = (
 
     const flatMemos = current.pages.flatMap((page) => page.memos);
     const existingMemo = flatMemos.find((item) => item.id === summary.id);
+    if (!existingMemo && summary.rowPage && queryKey[10] === true) continue;
     const matchesStaticConstraints = memoMatchesStaticListConstraints(summary, queryKey);
     const currentTotalCount = current.pages[0]?.totalCount ?? flatMemos.length;
 
@@ -270,8 +283,8 @@ const mergeMemoSummaryInLists = (
     }
 
     const [firstPage, ...restPages] = current.pages;
-    const sortAcrossLoadedPages = restPages.length > 0 && (categoryQuery(queryKey) ||
-      (isNativeDesktopRuntime() && (queryKey[5] === "title-asc" || queryKey[5] === "title-desc")));
+    const sortAcrossLoadedPages = isNativeDesktopRuntime() && restPages.length > 0
+      && (queryKey[5] === "title-asc" || queryKey[5] === "title-desc");
     const firstPageMemos = deduplicateMemoSummaries([summary, ...(firstPage?.memos ?? [])]);
     const nextFirstPage = firstPage
       ? {

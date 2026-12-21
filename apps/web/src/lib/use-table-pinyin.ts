@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { TableField, TableRecord } from "@edgeever/shared";
+import { useEffect, useRef, useState } from "react";
+import { tableSearchTerms, tableSearchValues, type TableField, type TableRecord } from "@edgeever/shared";
 import type { SearchRequest, SearchResult } from "./pinyin-search";
-import { pinyinTerm, tableChineseTexts } from "./table-search";
+
+export function pinyinTerms(query: string) {
+  // As in the original search, require two Latin letters per keyword to avoid matching every single initial.
+  return tableSearchTerms(query).filter(term => /[a-z].*[a-z]/u.test(term));
+}
 
 export function useTablePinyin(query: string, rows: TableRecord[], fields?: TableField[]) {
-  const term = pinyinTerm(query);
-  const source = useMemo(() => ({ rows, fields }), [rows, fields]);
   const worker = useRef<Worker | null>(null);
-  const indexed = useRef<typeof source | null>(null);
+  const indexed = useRef<TableRecord[] | null>(null);
   const serial = useRef(0);
-  const [result, setResult] = useState<(SearchResult & { source: typeof source; term: string }) | null>(null);
+  const [result, setResult] = useState<(SearchResult & { rows: TableRecord[]; query: string }) | null>(null);
 
   useEffect(() => () => {
     worker.current?.terminate();
@@ -18,35 +20,28 @@ export function useTablePinyin(query: string, rows: TableRecord[], fields?: Tabl
   }, []);
 
   useEffect(() => {
-    if (!term || !source.fields) return;
-    const id = ++serial.current;
-    const timer = window.setTimeout(() => {
-      const texts = indexed.current === source ? undefined : tableChineseTexts(source.rows, source.fields ?? []);
-      if (texts?.length === 0 && !worker.current) return;
-      try {
-        const client = worker.current ??= new Worker(new URL("./pinyin-search.worker.ts", import.meta.url), { type: "module" });
-        client.onerror = () => {
-          client.terminate();
-          worker.current = null;
-          indexed.current = null;
-        };
-        client.onmessage = ({ data }: MessageEvent<SearchResult>) => {
-          if (data.id === id) setResult({ ...data, source, term });
-        };
-        client.postMessage({ id, term, texts } satisfies SearchRequest);
-        indexed.current = source;
-      } catch {
-        // Literal search remains available if browser policy blocks workers.
-        worker.current?.terminate();
-        worker.current = null;
-        indexed.current = null;
+    const terms = pinyinTerms(query);
+    if (!terms.length || !fields) return;
+    let texts: string[] | undefined;
+    if (indexed.current !== rows) {
+      const unique = new Set<string>();
+      for (const row of rows) {
+        for (const text of tableSearchValues(fields, row)) {
+          if (/\p{Script=Han}/u.test(text)) unique.add(text);
+        }
       }
-    }, 80);
-    return () => {
-      window.clearTimeout(timer);
-      if (worker.current) worker.current.onmessage = null;
+      if (!unique.size) return;
+      texts = [...unique];
+    }
+    const id = ++serial.current;
+    const client = worker.current ??= new Worker(new URL("./pinyin-search.worker.ts", import.meta.url), { type: "module" });
+    client.onmessage = ({ data }: MessageEvent<SearchResult>) => {
+      if (data.id === id) setResult({ ...data, rows, query });
     };
-  }, [source, term]);
+    client.postMessage({ id, terms, texts } satisfies SearchRequest);
+    indexed.current = rows;
+    return () => { client.onmessage = null; };
+  }, [rows, fields, query]);
 
-  return result?.source === source && result.term === term ? result.matches : undefined;
+  return result?.rows === rows && result.query === query ? result.matches : undefined;
 }

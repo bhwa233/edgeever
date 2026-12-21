@@ -1,14 +1,15 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import type { EdgeEverRepository } from "@/lib/repository";
+import type { MemoSortMode } from "@/lib/app-helpers";
+import { CreateMemoMenu } from "./CreateMemoMenu";
 import type { ReactNode } from "react";
-import { Folder, PanelLeft } from "lucide-react";
+import { Folder, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { MemoSummary, Notebook } from "@edgeever/shared";
+import { getMemoDisplayTitle, type MemoSummary, type Notebook, type NoteCreateKind } from "@edgeever/shared";
 import { buildNotebookTree, getNotebookSortComparator, readNotebookSortPreference, type NotebookNode } from "@/lib/app-helpers";
 import { cn } from "@/lib/utils";
-import { categoryLabel, type WebNotesOptions } from "./WebCategories";
-import { TreeMemoIcon } from "./NotebookTreeMemos";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "./ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 type RenderMemos = (notebookId: string, depth: "menu") => ReactNode;
 const menuClass = "w-60 max-w-[100vw] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-xl";
@@ -47,72 +48,93 @@ const BreadcrumbMenu = ({ notebooks, path, index, renderMemos }: {
   for (const ancestor of path.slice(0, index)) {
     const parent = nodes.find(node => node.id === ancestor.id);
     // A cycle in an imported path has no root in the notebook tree.
-    if (!parent) return <div role="alert" className="p-2 text-xs text-rose-700">{t("webTree.loadFailed")}</div>;
+    if (!parent) return <div role="alert" className="p-2 text-xs text-rose-700">{t("memoList.retry")}</div>;
     nodes = parent.children;
   }
   return <BreadcrumbLevel nodes={nodes} path={path} parent={path[index - 1]} renderMemos={renderMemos} />;
 };
 
-export const WebWorkspaceToolbar = ({ onToggleNavigation, showNavigation, createButton, notebooks, path, title, memo, renderMemos, rootLabel, categoryNav }: {
-  categoryNav?: Pick<WebNotesOptions, "category" | "categories" | "selectCategory">;
-  onToggleNavigation: () => void;
-  showNavigation: boolean;
-  createButton: ReactNode;
-  notebooks: Notebook[];
-  path: Notebook[];
-  title: string;
-  memo: MemoSummary | null;
-  renderMemos?: RenderMemos;
-  rootLabel: string;
-}) => {
+const getNotebookPath = (notebooks: readonly Notebook[], notebookId: string | null) => {
+  const path: Notebook[] = [];
+  const seen = new Set<string>();
+  let notebook = notebooks.find(item => item.id === notebookId);
+  // Imported notebook hierarchies can contain cycles and must not hang navigation.
+  while (notebook && !seen.has(notebook.id)) {
+    seen.add(notebook.id);
+    path.unshift(notebook);
+    const parentId = notebook.parentId;
+    notebook = notebooks.find(item => item.id === parentId);
+  }
+  return path;
+};
+
+type NotebookMenuProps = {
+  repository: EdgeEverRepository;
+  sort: MemoSortMode;
+  notebookId: string;
+  onOpen: (memo: MemoSummary) => void;
+};
+
+function NotebookMenu({ repository, sort, notebookId, onOpen }: NotebookMenuProps) {
   const { t } = useTranslation();
-  const segments = path.map(notebook => notebook.name);
-  if (title) segments.push(title);
+  const query = useInfiniteQuery({
+    queryKey: ["memos", "notebook", notebookId, "", "all", sort, [notebookId], null, "breadcrumbs"],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => repository.listMemos({
+      notebookId, notebookIds: [notebookId], filter: "all", sort, includeTotal: false,
+      cursor: pageParam, offset: Number(pageParam) || 0,
+    }),
+    getNextPageParam: page => page.nextCursor ?? undefined,
+  });
+  return <>
+    {query.data?.pages.flatMap(page => page.memos).map(note => (
+      <DropdownMenuItem key={note.id} onSelect={() => onOpen(note)}>
+        <span className="truncate">{getMemoDisplayTitle(note.title, t("common.untitledMemo"))}</span>
+      </DropdownMenuItem>
+    ))}
+    {(query.hasNextPage || query.isError || query.isPending) && (
+      <DropdownMenuItem disabled={query.isFetching} onSelect={event => {
+        event.preventDefault();
+        if (query.isError && !query.data) void query.refetch();
+        else void query.fetchNextPage();
+      }}>
+        {t(query.isError ? "memoList.retry" : query.isFetching ? "memoList.loadingMore" : "memoList.more")}
+      </DropdownMenuItem>
+    )}
+  </>;
+}
+
+export function WebWorkspaceToolbar({ notebooks, notebookId, title, onCreate, ...menu }: Omit<NotebookMenuProps, "notebookId"> & {
+  notebooks: Notebook[];
+  notebookId: string | null;
+  title?: string | null;
+  onCreate?: (kind?: NoteCreateKind) => void;
+}) {
+  const { t } = useTranslation();
+  const path = getNotebookPath(notebooks, notebookId);
+  const labels = path.map(item => item.name);
+  if (title !== undefined) labels.push(getMemoDisplayTitle(title, t("common.untitledMemo")));
   return (
-    <header data-web-workspace-toolbar className="flex h-10 min-w-0 items-center gap-1 bg-[var(--workspace-editor)] px-3">
-      {showNavigation && <Tooltip><TooltipTrigger asChild>
-        <Button size="icon" variant="ghost" aria-label={t("webTree.navigation")} onClick={onToggleNavigation}><PanelLeft className="h-4 w-4" /></Button>
-      </TooltipTrigger><TooltipContent>{t("webTree.navigation")}</TooltipContent></Tooltip>}
-      <nav aria-label={t("webTree.navigation")} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs text-slate-500">
-        {!segments.length && <span>{rootLabel}</span>}
-        {segments.map((label, index) => (
+    <header data-web-workspace-toolbar className="flex h-10 min-w-0 shrink-0 items-center gap-1 px-3">
+      <nav aria-label={t("notebookPane.notebooks")} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs">
+        {labels.map((label, index) => (
           <span key={path[index]?.id ?? "memo"} className="flex min-w-0 items-center gap-1">
             {index > 0 && <span aria-hidden="true">/</span>}
-            {renderMemos && (path.length > 0 || !memo) ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className="flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-workspace-hover data-[state=open]:bg-workspace-selection">
-                    {index === path.length && memo && <TreeMemoIcon memo={memo} />}
-                    <span className={cn("truncate", index === path.length && "text-slate-800")}>{label}</span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className={menuClass}>
-                  <BreadcrumbMenu notebooks={notebooks} path={path} index={index} renderMemos={renderMemos} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : <span className="truncate">{label}</span>}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="truncate rounded-md px-1.5 py-1 hover:bg-workspace-hover">{label}</button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className={menuClass}>
+                <BreadcrumbMenu notebooks={notebooks} path={path} index={index}
+                  renderMemos={id => <NotebookMenu {...menu} notebookId={id} />} />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </span>
         ))}
-        {categoryNav && categoryNav.category.id !== "all" && <>
-          <span aria-hidden="true">/</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="min-w-0 truncate rounded-md px-1.5 py-1 text-slate-800 hover:bg-workspace-hover data-[state=open]:bg-workspace-selection">
-                {categoryLabel(categoryNav.category, t)}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className={menuClass}>
-              {categoryNav.categories.filter(item => !item.hidden).map(item => (
-                <DropdownMenuItem key={item.id} onSelect={() => categoryNav.selectCategory(item)}
-                  className={cn(item.id === categoryNav.category.id && "edgeever-workspace-selection")}>
-                  {categoryLabel(item, t)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>}
       </nav>
-      {showNavigation && createButton}
+      {onCreate && <CreateMemoMenu onCreateMemo={onCreate}>
+        <Button size="icon" variant="ghost" aria-label={t("notebookPane.newMemo")}><Plus className="size-4" /></Button>
+      </CreateMemoMenu>}
     </header>
   );
-};
+}

@@ -1,4 +1,4 @@
-import { workspaceRoute } from "./src/lib/workspace-route.ts";
+import { isWorkspaceNavigation } from "./src/lib/workspace-route.ts";
 import { automaticPosterThumbnails } from "./poster-thumbnails.ts";
 import { pdfjsWasmAssets } from "./pdfjs-wasm.ts";
 import react from "@vitejs/plugin-react";
@@ -163,10 +163,10 @@ self.addEventListener("activate", (event) => {
 
 export default defineConfig({
   root: "apps/web",
-  // Poster creation loads Fabric through a lazy module. Prepare it at startup
-  // so the first poster does not trigger dependency optimization mid-session.
+  // Poster creation and table search load dependencies lazily. Prepare them
+  // at startup to avoid a page reload on first use.
   optimizeDeps: {
-    include: ["fabric"],
+    include: ["fabric", "pinyin-pro"],
   },
   // Packaged Electron apps load index.html via file://, so root-absolute
   // asset URLs resolve to the filesystem root and leave a blank window.
@@ -227,9 +227,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Cache the entry graph with its HTML revision. Keep optional editors
+        // Precache only fingerprinted assets plus the web manifest. Keep optional editors
         // and the large workspace dependency tree out of the install path.
-        globPatterns: ["index.html"],
+        globPatterns: [],
         manifestTransforms: [async (entries) => ({
           manifest: [
             ...entries,
@@ -242,11 +242,17 @@ export default defineConfig({
           warnings: [],
         })],
         cleanupOutdatedCaches: true,
-        navigateFallback: "index.html",
-        // Only authenticated SPA routes share this static shell. Share pages,
-        // forms, API endpoints and independent HTML entries must reach the server.
-        navigateFallbackAllowlist: [workspaceRoute],
+        navigateFallback: null,
+        navigationPreload: true,
         runtimeCaching: [
+          {
+            urlPattern: isWorkspaceNavigation,
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "edgeever-app-shell",
+              cacheableResponse: { statuses: [200] },
+            },
+          },
           {
             urlPattern: ({ url }) => /^\/api\/v1\/resources\/[^/]+\/blob$/.test(url.pathname),
             handler: "CacheFirst",
@@ -385,42 +391,42 @@ export default defineConfig({
             },
             {
               name: "i18n-en-US",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?en-US\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?en-US\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-zh-TW",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?zh-TW\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?zh-TW\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-ja",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?ja\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?ja\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-pl",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?pl\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?pl\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-ru",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?ru\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?ru\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-es",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?es\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?es\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-de",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?de\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?de\.ts$/,
               priority: 41,
             },
             {
               name: "i18n-fr",
-              test: /[\\/]i18n[\\/](?:(?:resources|note-import)[\\/])?fr\.ts$/,
+              test: /[\\/]i18n[\\/](?:(?:resources|note-import|structured-table)[\\/])?fr\.ts$/,
               priority: 41,
             },
             {
@@ -557,6 +563,8 @@ export default defineConfig({
               test: /node_modules[\\/](@radix-ui|cmdk|vaul)[\\/]/,
               priority: 15,
               entriesAware: true,
+              // Avoid a request per tiny shared Radix helper while keeping optional overlays deferred.
+              entriesAwareMergeThreshold: 4 * 1024,
             },
             {
               name: "vendor-ui-utils",

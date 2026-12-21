@@ -1,8 +1,8 @@
 import { pinyin } from "pinyin-pro";
 
 export type MatchRange = [start: number, end: number];
-export type PinyinMatches = Map<string, MatchRange[]>;
-export type SearchRequest = { id: number; term: string; texts?: string[] };
+export type PinyinMatches = Map<string, Map<string, MatchRange[]>>;
+export type SearchRequest = { id: number; terms: string[]; texts?: string[] };
 export type SearchResult = { id: number; matches: PinyinMatches };
 
 export function indexText(text: string) {

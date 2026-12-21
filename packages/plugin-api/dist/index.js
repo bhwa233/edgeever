@@ -1,31 +1,51 @@
-// src/index.ts
-var PLUGIN_API_VERSION = "2";
+// src/extension-common.ts
+var ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)+$/;
+var VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var normalizeExtensionLocales = (value, label) => {
+  if (value === undefined)
+    return;
+  if (!isRecord(value))
+    throw new Error(`${label} locales must be an object.`);
+  const entries = Object.entries(value);
+  if (entries.length > 50)
+    throw new Error(`${label} cannot declare more than 50 locales.`);
+  const normalizedKeys = new Set;
+  const locales = {};
+  for (const [rawLocale, metadata] of entries) {
+    let locale;
+    try {
+      locale = Intl.getCanonicalLocales(rawLocale.trim().replaceAll("_", "-"))[0] ?? "";
+    } catch {
+      locale = "";
+    }
+    if (!locale)
+      throw new Error(`${label} locale ${rawLocale} must be a BCP 47 language tag.`);
+    const normalizedKey = locale.toLocaleLowerCase();
+    if (normalizedKeys.has(normalizedKey))
+      throw new Error(`${label} contains a duplicate locale: ${locale}.`);
+    normalizedKeys.add(normalizedKey);
+    if (!isRecord(metadata))
+      throw new Error(`${label} locale ${locale} must be an object.`);
+    if (metadata.name !== undefined && (typeof metadata.name !== "string" || !metadata.name.trim() || metadata.name.length > 200)) {
+      throw new Error(`${label} locale ${locale} name must be between 1 and 200 characters.`);
+    }
+    if (metadata.description !== undefined && (typeof metadata.description !== "string" || !metadata.description.trim() || metadata.description.length > 2000)) {
+      throw new Error(`${label} locale ${locale} description must be between 1 and 2000 characters.`);
+    }
+    if (metadata.name === undefined && metadata.description === undefined) {
+      throw new Error(`${label} locale ${locale} must declare a name or description.`);
+    }
+    locales[locale] = {
+      ...typeof metadata.name === "string" ? { name: metadata.name.trim() } : {},
+      ...typeof metadata.description === "string" ? { description: metadata.description.trim() } : {}
+    };
+  }
+  return locales;
+};
+
+// src/theme.ts
 var THEME_API_VERSION = "1";
-var PLUGIN_PERMISSIONS = [
-  "notes:read",
-  "notes:write",
-  "notes:delete",
-  "metadata:read",
-  "metadata:write",
-  "resources:read",
-  "resources:write",
-  "templates:read",
-  "templates:write",
-  "network",
-  "network:public",
-  "ai:generate",
-  "storage",
-  "secrets",
-  "schedules",
-  "editor:read",
-  "editor:write",
-  "ui:commands",
-  "ui:navigation",
-  "ui:notices",
-  "ui:panels",
-  "ui:embeds"
-];
-var PLUGIN_API_ERROR_CODES = ["NOTE_CONFLICT", "RESOURCE_CONFLICT", "INVALID_MARKDOWN_EDIT", "STRUCTURED_NOTE_REQUIRED", "INVALID_STRUCTURED_EDIT", "NOTE_TYPE_MISMATCH", "TABLE_DATA_CHANGES_REQUIRED", "HOST_UPGRADE_REQUIRED"];
 var THEME_TOKEN_NAMES = [
   "color.background",
   "color.surface",
@@ -40,6 +60,8 @@ var THEME_TOKEN_NAMES = [
   "color.border",
   "color.accent",
   "color.accentForeground",
+  "color.createMemoButton",
+  "color.createMemoButtonForeground",
   "color.success",
   "color.warning",
   "color.danger",
@@ -60,125 +82,7 @@ var THEME_TOKEN_NAMES = [
   "editor.contentWidth",
   "editor.codeBlockHighlight"
 ];
-var MARKETPLACE_REGISTRY_VERSION = "1";
-var PLUGIN_SIDEBAR_ICONS = [
-  "list-todo",
-  "calendar",
-  "bell",
-  "inbox",
-  "sparkles",
-  "bookmark",
-  "compass",
-  "puzzle",
-  "rss",
-  "network"
-];
-var PLUGIN_EDITOR_ACTION_ICONS = [
-  "calendar-clock",
-  "list-todo",
-  "bell",
-  "sparkles",
-  "puzzle"
-];
-var definePlugin = (plugin) => plugin;
 var defineTheme = (theme) => theme;
-var ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)+$/;
-var VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var PANEL_CHROME_ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
-var PANEL_ACTION_VARIANTS = new Set(["default", "primary", "ghost"]);
-var clipChromeText = (value, fallback = "", max = 200) => {
-  if (typeof value !== "string")
-    return fallback;
-  const trimmed = value.trim();
-  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
-};
-var normalizePanelAction = (value) => {
-  if (!isRecord(value) || typeof value.id !== "string" || !PANEL_CHROME_ID.test(value.id))
-    return null;
-  const label = clipChromeText(value.label);
-  if (!label)
-    return null;
-  const variant = PANEL_ACTION_VARIANTS.has(value.variant) ? value.variant : undefined;
-  return { id: value.id, label, ...variant ? { variant } : {}, ...value.disabled === true ? { disabled: true } : {} };
-};
-var normalizePanelOptions = (value) => {
-  if (!Array.isArray(value))
-    return [];
-  const options = [];
-  for (const item of value.slice(0, 24)) {
-    if (!isRecord(item) || typeof item.value !== "string" || !item.value || item.value.length > 64)
-      continue;
-    const label = clipChromeText(item.label, item.value);
-    options.push({ value: item.value, label });
-  }
-  return options;
-};
-var normalizeToolbarItem = (value) => {
-  if (!isRecord(value) || typeof value.key !== "string" || !PANEL_CHROME_ID.test(value.key))
-    return null;
-  if (value.type === "search") {
-    return {
-      type: "search",
-      key: value.key,
-      ...typeof value.placeholder === "string" ? { placeholder: clipChromeText(value.placeholder, "", 80) } : {},
-      ...typeof value.value === "string" ? { value: value.value.slice(0, 200) } : {}
-    };
-  }
-  if (value.type === "tabs" || value.type === "select") {
-    const options = normalizePanelOptions(value.options);
-    if (!options.length)
-      return null;
-    const selected = typeof value.value === "string" && options.some((option) => option.value === value.value) ? value.value : options[0].value;
-    return {
-      type: value.type,
-      key: value.key,
-      value: selected,
-      options,
-      ...value.type === "select" && typeof value.label === "string" ? { label: clipChromeText(value.label, "", 40) } : {}
-    };
-  }
-  if (value.type === "button") {
-    const action = normalizePanelAction({ ...value, id: value.key });
-    if (!action)
-      return null;
-    return { type: "button", key: value.key, label: action.label, ...action.variant ? { variant: action.variant } : {}, ...action.disabled ? { disabled: true } : {} };
-  }
-  return null;
-};
-var normalizePluginPanelChrome = (value) => {
-  if (!isRecord(value))
-    return {};
-  const chrome = {};
-  if (isRecord(value.header)) {
-    const actions = Array.isArray(value.header.actions) ? value.header.actions.map(normalizePanelAction).filter((action) => Boolean(action)).slice(0, 8) : [];
-    chrome.header = {
-      ...typeof value.header.title === "string" ? { title: clipChromeText(value.header.title, "", 80) } : {},
-      ...value.header.description === null ? { description: null } : typeof value.header.description === "string" ? { description: clipChromeText(value.header.description, "", 200) } : {},
-      ...actions.length ? { actions } : {}
-    };
-  }
-  if (Array.isArray(value.toolbar)) {
-    chrome.toolbar = value.toolbar.map(normalizeToolbarItem).filter((item) => Boolean(item)).slice(0, 16);
-  }
-  if (value.empty === null)
-    chrome.empty = null;
-  else if (isRecord(value.empty)) {
-    const title = clipChromeText(value.empty.title, "", 80);
-    if (title) {
-      chrome.empty = {
-        title,
-        ...typeof value.empty.description === "string" ? { description: clipChromeText(value.empty.description) } : {},
-        ...normalizePanelAction(value.empty.action) ? { action: normalizePanelAction(value.empty.action) } : {}
-      };
-    }
-  }
-  if (typeof value.onAction === "function")
-    chrome.onAction = value.onAction;
-  if (typeof value.onChange === "function")
-    chrome.onChange = value.onChange;
-  return chrome;
-};
 var COLOR_THEME_TOKENS = new Set([
   "color.background",
   "color.surface",
@@ -193,6 +97,8 @@ var COLOR_THEME_TOKENS = new Set([
   "color.border",
   "color.accent",
   "color.accentForeground",
+  "color.createMemoButton",
+  "color.createMemoButtonForeground",
   "color.success",
   "color.warning",
   "color.danger",
@@ -294,6 +200,7 @@ var getThemeContrastWarnings = (tokens) => {
     { pair: "text-on-surface", foregroundToken: "color.text", backgroundToken: "color.surface", minimum: 4.5 },
     { pair: "textMuted-on-surface", foregroundToken: "color.textMuted", backgroundToken: "color.surface", minimum: 4.5 },
     { pair: "accentForeground-on-accent", foregroundToken: "color.accentForeground", backgroundToken: "color.accent", minimum: 4.5 },
+    { pair: "createMemoButtonForeground-on-createMemoButton", foregroundToken: "color.createMemoButtonForeground", backgroundToken: "color.createMemoButton", minimum: 4.5 },
     { pair: "codeBlockText-on-codeBlockBackground", foregroundToken: "color.codeBlockText", backgroundToken: "color.codeBlockBackground", minimum: 4.5 },
     { pair: "inlineCodeText-on-inlineCodeBackground", foregroundToken: "color.inlineCodeText", backgroundToken: "color.inlineCodeBackground", minimum: 4.5 },
     { pair: "blockquoteText-on-blockquoteBackground", foregroundToken: "color.blockquoteText", backgroundToken: "color.blockquoteBackground", minimum: 4.5 },
@@ -318,58 +225,6 @@ var getThemeContrastWarnings = (tokens) => {
   }
   return warnings;
 };
-var assertCommonManifest = (value) => {
-  if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) {
-    throw new Error("Extension id must be a reverse-domain style identifier using lowercase letters, numbers, dots, dashes, or underscores.");
-  }
-  if (typeof value.name !== "string" || !value.name.trim()) {
-    throw new Error("Extension name is required.");
-  }
-  if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) {
-    throw new Error("Extension version must use SemVer.");
-  }
-};
-var normalizeExtensionLocales = (value, label) => {
-  if (value === undefined)
-    return;
-  if (!isRecord(value))
-    throw new Error(`${label} locales must be an object.`);
-  const entries = Object.entries(value);
-  if (entries.length > 50)
-    throw new Error(`${label} cannot declare more than 50 locales.`);
-  const normalizedKeys = new Set;
-  const locales = {};
-  for (const [rawLocale, metadata] of entries) {
-    let locale;
-    try {
-      locale = Intl.getCanonicalLocales(rawLocale.trim().replaceAll("_", "-"))[0] ?? "";
-    } catch {
-      locale = "";
-    }
-    if (!locale)
-      throw new Error(`${label} locale ${rawLocale} must be a BCP 47 language tag.`);
-    const normalizedKey = locale.toLocaleLowerCase();
-    if (normalizedKeys.has(normalizedKey))
-      throw new Error(`${label} contains a duplicate locale: ${locale}.`);
-    normalizedKeys.add(normalizedKey);
-    if (!isRecord(metadata))
-      throw new Error(`${label} locale ${locale} must be an object.`);
-    if (metadata.name !== undefined && (typeof metadata.name !== "string" || !metadata.name.trim() || metadata.name.length > 200)) {
-      throw new Error(`${label} locale ${locale} name must be between 1 and 200 characters.`);
-    }
-    if (metadata.description !== undefined && (typeof metadata.description !== "string" || !metadata.description.trim() || metadata.description.length > 2000)) {
-      throw new Error(`${label} locale ${locale} description must be between 1 and 2000 characters.`);
-    }
-    if (metadata.name === undefined && metadata.description === undefined) {
-      throw new Error(`${label} locale ${locale} must declare a name or description.`);
-    }
-    locales[locale] = {
-      ...typeof metadata.name === "string" ? { name: metadata.name.trim() } : {},
-      ...typeof metadata.description === "string" ? { description: metadata.description.trim() } : {}
-    };
-  }
-  return locales;
-};
 var normalizeThemeTokens = (value, options) => {
   if (!isRecord(value))
     throw new Error("Theme tokens must be an object.");
@@ -389,6 +244,44 @@ var normalizeThemeTokens = (value, options) => {
     tokens[key] = normalizedValue;
   }
   return tokens;
+};
+
+// src/manifest.ts
+var PLUGIN_API_VERSION = "2";
+var PLUGIN_PERMISSIONS = [
+  "notes:read",
+  "notes:write",
+  "notes:delete",
+  "metadata:read",
+  "metadata:write",
+  "resources:read",
+  "resources:write",
+  "templates:read",
+  "templates:write",
+  "network",
+  "network:public",
+  "ai:generate",
+  "storage",
+  "secrets",
+  "schedules",
+  "editor:read",
+  "editor:write",
+  "ui:commands",
+  "ui:navigation",
+  "ui:notices",
+  "ui:panels",
+  "ui:embeds"
+];
+var assertCommonManifest = (value) => {
+  if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) {
+    throw new Error("Extension id must be a reverse-domain style identifier using lowercase letters, numbers, dots, dashes, or underscores.");
+  }
+  if (typeof value.name !== "string" || !value.name.trim()) {
+    throw new Error("Extension name is required.");
+  }
+  if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) {
+    throw new Error("Extension version must use SemVer.");
+  }
 };
 var SETTING_KEY_PATTERN = /^[a-z][a-z0-9._-]*$/;
 var normalizeSettingLocales = (value, key, type, optionValues) => {
@@ -410,7 +303,7 @@ var normalizeSettingLocales = (value, key, type, optionValues) => {
     if (!isRecord(copy))
       throw new Error(`Plugin setting ${key} locale ${locale} must be an object.`);
     const localized = {};
-    for (const property of ["label", "description", "placeholder"]) {
+    for (const property of ["label", "description", "placeholder", "group"]) {
       if (copy[property] === undefined)
         continue;
       const limit = property === "description" ? 1000 : 200;
@@ -420,7 +313,7 @@ var normalizeSettingLocales = (value, key, type, optionValues) => {
       localized[property] = copy[property].trim();
     }
     if (copy.options !== undefined) {
-      if (type !== "select" || !isRecord(copy.options) || Object.keys(copy.options).some((option) => !optionValues.includes(option))) {
+      if (type !== "select" && type !== "multi" || !isRecord(copy.options) || Object.keys(copy.options).some((option) => !optionValues.includes(option))) {
         throw new Error(`Plugin setting ${key} locale ${locale} has invalid options.`);
       }
       const translatedOptions = [];
@@ -485,10 +378,28 @@ var normalizePluginSettings = (value) => {
     if (typeof field.description === "string" && field.description.length > 1000)
       throw new Error(`Plugin setting ${field.key} description is too long.`);
     const list = normalizeSettingList(field, field.key);
-    const optionValues = field.type === "select" && Array.isArray(field.options) ? field.options.filter(isRecord).map((option) => String(option.value)) : [];
+    const optionValues = (field.type === "select" || field.type === "multi") && Array.isArray(field.options) ? field.options.filter(isRecord).map((option) => String(option.value)) : [];
     const locales = normalizeSettingLocales(field.locales, field.key, String(field.type), optionValues);
+    const condition = (value2) => {
+      if (!isRecord(value2) || typeof value2.key !== "string" || !keys.has(value2.key) || value2.key === field.key || typeof value2.equals !== "boolean" && typeof value2.equals !== "string" && typeof value2.equals !== "number") {
+        throw new Error("Conditions must refer to an earlier scalar setting.");
+      }
+      return { key: value2.key, equals: value2.equals };
+    };
+    if (field.control !== undefined && !(field.type === "number" && field.control === "slider") && !(field.type === "text" && (field.control === "color" || field.control === "hotkey"))) {
+      throw new Error("Invalid plugin setting control.");
+    }
+    if (field.group !== undefined && (typeof field.group !== "string" || !field.group.trim() || field.group.length > 200)) {
+      throw new Error("Invalid plugin setting group.");
+    }
+    if (field.previousKey !== undefined && (field.type === "secret" || typeof field.previousKey !== "string" || !SETTING_KEY_PATTERN.test(field.previousKey)))
+      throw new Error("Invalid previous setting key.");
     const common = {
       key: field.key,
+      ...typeof field.previousKey === "string" ? { previousKey: field.previousKey } : {},
+      ...typeof field.group === "string" ? { group: field.group.trim() } : {},
+      ...field.visibleWhen !== undefined ? { visibleWhen: condition(field.visibleWhen) } : {},
+      ...field.disabledWhen !== undefined ? { disabledWhen: condition(field.disabledWhen) } : {},
       label: field.label.trim(),
       ...locales ? { locales } : {},
       ...typeof field.description === "string" && field.description.trim() ? { description: field.description.trim() } : {},
@@ -505,6 +416,7 @@ var normalizePluginSettings = (value) => {
       return {
         ...common,
         type: field.type,
+        ...field.control ? { control: field.control } : {},
         ...typeof field.default === "string" ? { default: field.default } : {},
         ...typeof field.placeholder === "string" ? { placeholder: field.placeholder } : {}
       };
@@ -522,14 +434,17 @@ var normalizePluginSettings = (value) => {
       if (typeof field.default === "number" && (typeof field.min === "number" && field.default < field.min || typeof field.max === "number" && field.default > field.max)) {
         throw new Error(`Plugin setting ${field.key} default is outside its allowed range.`);
       }
-      return { ...common, type: "number", ...Object.fromEntries(["default", "min", "max", "step"].flatMap((key) => typeof field[key] === "number" ? [[key, field[key]]] : [])) };
+      if (field.control === "slider" && (field.min === undefined || field.max === undefined || field.default === undefined)) {
+        throw new Error("Sliders require min, max and default.");
+      }
+      return { ...common, type: "number", ...field.control ? { control: field.control } : {}, ...Object.fromEntries(["default", "min", "max", "step"].flatMap((key) => typeof field[key] === "number" ? [[key, field[key]]] : [])) };
     }
     if (field.type === "boolean") {
       if (field.default !== undefined && typeof field.default !== "boolean")
         throw new Error(`Plugin setting ${field.key} default must be a boolean.`);
       return { ...common, type: "boolean", ...typeof field.default === "boolean" ? { default: field.default } : {} };
     }
-    if (field.type === "select") {
+    if (field.type === "select" || field.type === "multi") {
       if (!Array.isArray(field.options) || field.options.length === 0 || field.options.length > 100)
         throw new Error(`Plugin setting ${field.key} requires between 1 and 100 select options.`);
       const optionValues2 = new Set;
@@ -542,13 +457,45 @@ var normalizePluginSettings = (value) => {
         optionValues2.add(option.value);
         return { value: option.value, label: option.label.trim() };
       });
+      if (field.type === "multi") {
+        const selected = field.default ?? [];
+        if (!Array.isArray(selected) || selected.some((v) => !optionValues2.has(v)) || new Set(selected).size !== selected.length || field.required && !selected.length)
+          throw new Error("Invalid default selection.");
+        return { ...common, type: "multi", options, default: [...selected], ...field.sortable === true ? { sortable: true } : {} };
+      }
       if (field.default !== undefined && (typeof field.default !== "string" || !optionValues2.has(field.default)))
         throw new Error(`Plugin setting ${field.key} default must match a select option.`);
       return { ...common, type: "select", options, ...typeof field.default === "string" ? { default: field.default } : {} };
     }
     throw new Error(`Plugin setting ${field.key} has an unsupported type.`);
   });
-  return { fields };
+  const previousKeys = new Set;
+  for (const field of fields) {
+    if (field.previousKey) {
+      if (keys.has(field.previousKey) || previousKeys.has(field.previousKey))
+        throw new Error("Ambiguous previous setting key.");
+      previousKeys.add(field.previousKey);
+    }
+    if (field.type === "text" && field.control === "color" && !/^#[0-9a-f]{6}$/i.test(field.default ?? ""))
+      throw new Error("Invalid default color.");
+    for (const rule of [field.visibleWhen, field.disabledWhen]) {
+      if (!rule)
+        continue;
+      const target = fields.find((f) => f.key === rule.key);
+      if (!target || target.type === "secret" || target.type === "multi" || typeof rule.equals !== (target.type === "boolean" ? "boolean" : target.type === "number" ? "number" : "string") || target.type === "select" && !target.options.some((o) => o.value === rule.equals))
+        throw new Error("Invalid plugin setting condition.");
+    }
+  }
+  const commands = value.commands;
+  if (commands !== undefined && (!Array.isArray(commands) || commands.length > 20 || commands.some((id) => typeof id !== "string" || !SETTING_KEY_PATTERN.test(id))))
+    throw new Error("Invalid settings commands.");
+  if (value.version !== undefined && (typeof value.version !== "number" || !Number.isSafeInteger(value.version) || value.version < 1))
+    throw new Error("Invalid settings version.");
+  return {
+    fields,
+    ...commands ? { commands: [...new Set(commands)] } : {},
+    ...typeof value.version === "number" ? { version: value.version } : {}
+  };
 };
 var parseExtensionManifest = (value, options) => {
   if (!isRecord(value))
@@ -626,6 +573,8 @@ var parseExtensionManifest = (value, options) => {
   }
   throw new Error("Extension type must be plugin or theme.");
 };
+// src/marketplace.ts
+var MARKETPLACE_REGISTRY_VERSION = "1";
 var normalizeChecksum = (value, label) => {
   if (typeof value !== "string" || !/^[0-9a-f]{64}$/i.test(value))
     throw new Error(`${label} must be a SHA-256 hex digest.`);
@@ -801,6 +750,141 @@ var rememberMarketplaceRevocations = (existing, incoming) => {
   }
   return [...byId.values()].sort((left, right) => left.id.localeCompare(right.id));
 };
+// src/panel-chrome.ts
+var PANEL_CHROME_ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+var PANEL_ACTION_VARIANTS = new Set(["default", "primary", "ghost"]);
+var clipChromeText = (value, fallback = "", max = 200) => {
+  if (typeof value !== "string")
+    return fallback;
+  const trimmed = value.trim();
+  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+};
+var normalizePanelAction = (value) => {
+  if (!isRecord(value) || typeof value.id !== "string" || !PANEL_CHROME_ID.test(value.id))
+    return null;
+  const label = clipChromeText(value.label);
+  if (!label)
+    return null;
+  const variant = PANEL_ACTION_VARIANTS.has(value.variant) ? value.variant : undefined;
+  return { id: value.id, label, ...variant ? { variant } : {}, ...value.disabled === true ? { disabled: true } : {} };
+};
+var normalizePanelOptions = (value) => {
+  if (!Array.isArray(value))
+    return [];
+  const options = [];
+  for (const item of value.slice(0, 24)) {
+    if (!isRecord(item) || typeof item.value !== "string" || !item.value || item.value.length > 64)
+      continue;
+    const label = clipChromeText(item.label, item.value);
+    options.push({ value: item.value, label });
+  }
+  return options;
+};
+var normalizeToolbarItem = (value) => {
+  if (!isRecord(value) || typeof value.key !== "string" || !PANEL_CHROME_ID.test(value.key))
+    return null;
+  if (value.type === "search") {
+    return {
+      type: "search",
+      key: value.key,
+      ...typeof value.placeholder === "string" ? { placeholder: clipChromeText(value.placeholder, "", 80) } : {},
+      ...typeof value.value === "string" ? { value: value.value.slice(0, 200) } : {}
+    };
+  }
+  if (value.type === "tabs" || value.type === "select") {
+    const options = normalizePanelOptions(value.options);
+    if (!options.length)
+      return null;
+    const selected = typeof value.value === "string" && options.some((option) => option.value === value.value) ? value.value : options[0].value;
+    return {
+      type: value.type,
+      key: value.key,
+      value: selected,
+      options,
+      ...value.type === "select" && typeof value.label === "string" ? { label: clipChromeText(value.label, "", 40) } : {}
+    };
+  }
+  if (value.type === "button") {
+    const action = normalizePanelAction({ ...value, id: value.key });
+    if (!action)
+      return null;
+    return { type: "button", key: value.key, label: action.label, ...action.variant ? { variant: action.variant } : {}, ...action.disabled ? { disabled: true } : {} };
+  }
+  return null;
+};
+var normalizePluginPanelChrome = (value) => {
+  if (!isRecord(value))
+    return {};
+  const chrome = {};
+  if (isRecord(value.header)) {
+    const actions = Array.isArray(value.header.actions) ? value.header.actions.map(normalizePanelAction).filter((action) => Boolean(action)).slice(0, 8) : [];
+    chrome.header = {
+      ...typeof value.header.title === "string" ? { title: clipChromeText(value.header.title, "", 80) } : {},
+      ...value.header.description === null ? { description: null } : typeof value.header.description === "string" ? { description: clipChromeText(value.header.description, "", 200) } : {},
+      ...actions.length ? { actions } : {}
+    };
+  }
+  if (Array.isArray(value.toolbar)) {
+    chrome.toolbar = value.toolbar.map(normalizeToolbarItem).filter((item) => Boolean(item)).slice(0, 16);
+  }
+  if (value.empty === null)
+    chrome.empty = null;
+  else if (isRecord(value.empty)) {
+    const title = clipChromeText(value.empty.title, "", 80);
+    if (title) {
+      chrome.empty = {
+        title,
+        ...typeof value.empty.description === "string" ? { description: clipChromeText(value.empty.description) } : {},
+        ...normalizePanelAction(value.empty.action) ? { action: normalizePanelAction(value.empty.action) } : {}
+      };
+    }
+  }
+  if (typeof value.onAction === "function")
+    chrome.onAction = value.onAction;
+  if (typeof value.onChange === "function")
+    chrome.onChange = value.onChange;
+  return chrome;
+};
+
+// src/index.ts
+var PLUGIN_WINDOW_MATERIALS = [
+  "none",
+  "glass",
+  "mica",
+  "sidebar",
+  "hud"
+];
+var PLUGIN_API_ERROR_CODES = [
+  "NOTE_CONFLICT",
+  "RESOURCE_CONFLICT",
+  "INVALID_MARKDOWN_EDIT",
+  "STRUCTURED_NOTE_REQUIRED",
+  "INVALID_STRUCTURED_EDIT",
+  "NOTE_TYPE_MISMATCH",
+  "TABLE_DATA_CHANGES_REQUIRED",
+  "HOST_UPGRADE_REQUIRED"
+];
+var PLUGIN_SIDEBAR_ICONS = [
+  "layout-grid",
+  "list-todo",
+  "calendar",
+  "bell",
+  "inbox",
+  "sparkles",
+  "bookmark",
+  "compass",
+  "puzzle",
+  "rss",
+  "network"
+];
+var PLUGIN_EDITOR_ACTION_ICONS = [
+  "calendar-clock",
+  "list-todo",
+  "bell",
+  "sparkles",
+  "puzzle"
+];
+var definePlugin = (plugin) => plugin;
 export {
   resolveThemeTokens,
   rememberMarketplaceRevocations,
@@ -814,6 +898,7 @@ export {
   definePlugin,
   THEME_TOKEN_NAMES,
   THEME_API_VERSION,
+  PLUGIN_WINDOW_MATERIALS,
   PLUGIN_SIDEBAR_ICONS,
   PLUGIN_PERMISSIONS,
   PLUGIN_EDITOR_ACTION_ICONS,

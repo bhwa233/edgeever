@@ -9,16 +9,12 @@ type Column = { id: string; name: string; type: string };
 type Layout = { order: string[]; hidden: string[]; widths: Record<string, number> };
 
 export const gridCell = "border-b border-border/70 px-2 py-1 align-middle break-words";
-export const VirtualRowGap = ({ height, columns }: { height: number; columns: number }) =>
-  height > 0 ? <tr aria-hidden="true"><td colSpan={columns} style={{ height }} /></tr> : null;
-
-export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden = [], sorts, onSort, renderField, selection, rowCount, children }: {
+export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden = [], sorts, onSort, renderField, rowCount, children }: {
   storageKey: string;
   fields: F[];
   sorts: TableViewSort[];
   onSort?: (sorts: TableViewSort[]) => void;
   renderField?: (field: F) => ReactNode;
-  selection?: ReactNode;
   defaultHidden?: string[];
   rowCount: number;
   children: (visible: F[]) => ReactNode;
@@ -58,7 +54,7 @@ export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden 
     remaining.delete(id);
   }
   ordered.push(...remaining.values());
-  const locked = (field: F) => Boolean(selection) && field.id === "title";
+  const locked = (field: F) => field.id === "title";
   const visible = ordered.filter(field => locked(field) || !layout.hidden.includes(field.id));
   // A schema change may remove the only visible field. Keep the remaining fields accessible.
   const columns = visible.length ? visible : ordered;
@@ -72,22 +68,20 @@ export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden 
   };
   const cycle = (id: string) => {
     const current = sorts.find(rule => rule.fieldId === id);
-    if (!current) onSort?.([{ fieldId: id, direction: "asc" }]);
+    if (!current) onSort?.([...sorts, { fieldId: id, direction: "asc" }]);
     else if (current.direction === "asc") onSort?.(sorts.map(rule => rule === current ? { ...rule, direction: "desc" } : rule));
     else onSort?.(sorts.filter(rule => rule !== current));
   };
   const head = "relative border-b border-slate-200 bg-muted/40 px-2 py-1 text-left font-medium";
   return <table className="table-fixed border-separate border-spacing-0 text-sm"
-    style={{ width: columns.reduce((sum, field) => sum + width(field), selection ? 88 : 48), minWidth: Object.keys(layout.widths).length ? undefined : "100%" }}
+    style={{ width: columns.reduce((sum, field) => sum + width(field), 48), minWidth: Object.keys(layout.widths).length ? undefined : "100%" }}
     aria-rowcount={rowCount + 1}>
     <colgroup>
-      {selection && <col style={{ width: 40 }} />}
       {columns.map(field => <col key={field.id} style={{ width: width(field) }} />)}
       <col style={{ width: 48 }} />
     </colgroup>
     <thead className="sticky top-0 z-10 bg-card">
       <tr>
-        {selection && <th className={head}>{selection}</th>}
         {columns.map(field => {
           const index = sorts.findIndex(rule => rule.fieldId === field.id);
           const direction = sorts[index]?.direction;
@@ -110,12 +104,12 @@ export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden 
                 {direction && <span aria-hidden>{direction === "asc" ? "↑" : "↓"}{sorts.length > 1 && index + 1}</span>}
               </button>
             </div>
-            <div role="separator" aria-orientation="vertical" aria-label={t("webTree.resize", { name: field.name })}
+            <div role="separator" aria-orientation="vertical" aria-label={t("smartNotes.resize", { name: field.name })}
               className="absolute inset-y-0 right-0 w-1.5 cursor-col-resize touch-none border-r border-border hover:bg-primary/40"
               draggable onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
               onPointerDown={event => {
                 const cells = event.currentTarget.closest("tr")!.cells;
-                const initial = Object.fromEntries(columns.map((column, i) => [column.id, cells[i + (selection ? 1 : 0)].getBoundingClientRect().width]));
+                const initial = Object.fromEntries(columns.map((column, i) => [column.id, cells[i].getBoundingClientRect().width]));
                 event.currentTarget.setPointerCapture(event.pointerId);
                 // Preserve the field editor and resize grip plus the header padding.
                 const header = event.currentTarget.parentElement!;
@@ -134,7 +128,7 @@ export function TableGrid<F extends Column>({ storageKey, fields, defaultHidden 
         })}
         <th scope="col" className={head}>
           <DropdownMenu>
-            <IconTooltip label={t("webTree.columns")}><DropdownMenuTrigger aria-label={t("webTree.columns")} className="flex size-8 items-center justify-center"><Columns3 className="size-4" /></DropdownMenuTrigger></IconTooltip>
+            <IconTooltip label={t("smartNotes.columns")}><DropdownMenuTrigger aria-label={t("smartNotes.columns")} className="flex size-8 items-center justify-center"><Columns3 className="size-4" /></DropdownMenuTrigger></IconTooltip>
             <DropdownMenuContent align="end" className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-auto">
               {ordered.map(field => {
                 const checked = columns.includes(field);

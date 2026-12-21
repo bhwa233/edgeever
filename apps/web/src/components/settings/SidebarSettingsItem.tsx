@@ -1,10 +1,11 @@
+import { WorkspaceLayoutSettings } from "./WorkspaceLayoutSettings";
 import { useState } from "react";
 import { GripVertical, PanelLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import type { RegisteredPluginSidebarItem } from "@/lib/plugins/plugin-host";
+import type { RegisteredPluginSidebarItem } from "@/lib/plugins/plugin-host-types";
 import { defaultSidebar, moveEntry, orderEntries, pluginEntryId, type SidebarGroup, type SidebarPreference } from "@/lib/sidebar-preference";
 import { SETTINGS_ITEM_ICON_CLASSNAME, SETTINGS_ITEM_TITLE_CLASSNAME } from "./settings-ui";
 
@@ -13,18 +14,16 @@ export type SidebarSettingsProps = {
   onChange: (value: SidebarPreference) => void;
   plugins: RegisteredPluginSidebarItem[];
   showShared: boolean;
-  showSearch: boolean;
 };
 
-export const SidebarSettingsItem = ({ value, onChange, plugins, showShared, showSearch }: SidebarSettingsProps) => {
+export const SidebarSettingsItem = ({ value, onChange, plugins, showShared }: SidebarSettingsProps) => {
   const { t } = useTranslation();
   const [drag, setDrag] = useState<{ group: SidebarGroup; id: string } | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const entries = {
     navigation: [
-      ...(showSearch ? [{ id: "search", label: t("webTree.search") }] : []),
       { id: "all", label: t("notebookPane.allMemos") },
-      ...plugins.map(item => ({ id: pluginEntryId(item), label: item.label })),
+      ...plugins.filter(item => !item.view?.tree).map(item => ({ id: pluginEntryId(item), label: item.label })),
       ...(showShared ? [{ id: "shared", label: t("notebookPane.sharedWithMe") }] : []),
     ],
     shortcuts: [
@@ -117,9 +116,10 @@ export const SidebarSettingsItem = ({ value, onChange, plugins, showShared, show
               </section>
             );
           })}
+          <WorkspaceLayoutSettings value={value} plugins={plugins} onChange={onChange} showShared={showShared} />
         </div>
         <div className="flex items-center justify-between">
-          <Button variant="ghost" size="sm" onClick={() => onChange(defaultSidebar)}>{t("sidebarSettings.reset")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => onChange(value.presets?.length ? { ...defaultSidebar, presets: value.presets } : defaultSidebar)}>{t("sidebarSettings.reset")}</Button>
           <DialogClose asChild>
             <Button size="sm">{t("sidebarSettings.done")}</Button>
           </DialogClose>

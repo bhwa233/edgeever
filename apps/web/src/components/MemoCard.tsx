@@ -1,11 +1,8 @@
-import { gridCell } from "./TableGrid";
-import { noteKind } from "@/lib/web-categories";
 import { useRef, useState, useEffect, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { FileText, Component, GitFork, PenTool, PieChart, Table2, Workflow, Star, Check, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
-import { getMemoDisplayTitleWithCreatedAt, getMemoListTimestamp, type MemoSummary } from "@edgeever/shared";
+import { Component, GitFork, Image as ImageIcon, PenTool, PieChart, Table2, Workflow, Star, Check, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
+import { getMemoDisplayTitle, getMemoDisplayTitleWithCreatedAt, getMemoListTimestamp, type MemoSummary } from "@edgeever/shared";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { TreeMemoIcon } from "./NotebookTreeMemos";
 import { ConnectorProviderIcon, formatConnectorProviderShortName } from "@/components/settings/ConnectorProviderIcon";
 import { cn } from "@/lib/utils";
 import type { MemoListDensity, MemoSortMode } from "@/lib/app-helpers";
@@ -43,8 +40,6 @@ const formatMemoPreviewDate = (value: string, locale: string, yesterdayLabel: st
 };
 
 export const MemoCard = ({
-  notebookPath,
-  grid,
   memo,
   selected,
   checked,
@@ -68,8 +63,6 @@ export const MemoCard = ({
   onOpenKeyboardContextMenu,
   onToggle,
 }: {
-  notebookPath?: string;
-  grid?: { fields: { id: string }[]; visitedAt?: number; index: number; measure: (node: HTMLTableRowElement | null) => void };
   memo: MemoSummary;
   selected: boolean;
   checked: boolean;
@@ -98,7 +91,15 @@ export const MemoCard = ({
   const longPressTimerRef = useRef<number | null>(null);
   const longPressPointRef = useRef<{ x: number; y: number } | null>(null);
   const [modifierHoverActive, setModifierHoverActive] = useState(false);
-  const memoTitle = getMemoDisplayTitleWithCreatedAt(
+  const sourceName = memo.rowSource && getMemoDisplayTitle(memo.rowSource.title, t("structuredTable.name"));
+  const sourceBadge = sourceName && (
+    <span className="flex max-w-[40%] items-center gap-1 text-xs font-normal text-muted-foreground"
+      aria-label={t("structuredTable.linkedTableTooltip", { name: sourceName })}>
+      <Table2 className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{sourceName}</span>
+    </span>
+  );
+  const memoTitle = sourceName ? getMemoDisplayTitle(memo.title, t("common.untitledMemo")) : getMemoDisplayTitleWithCreatedAt(
     memo.title,
     memo.createdAt,
     t("common.untitledMemo"),
@@ -122,7 +123,7 @@ export const MemoCard = ({
     : t("memoCard.select", { title: memoTitle });
 
   const shouldToggleSelection = (event: MouseEvent<HTMLElement>) =>
-    event.ctrlKey || event.metaKey || event.shiftKey || multiSelectKeyDown;
+    event.ctrlKey || event.metaKey || event.shiftKey;
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current === null) {
@@ -363,7 +364,7 @@ export const MemoCard = ({
     : tableLabel
       ? Table2
       : memo.poster
-        ? FileText
+        ? ImageIcon
         : memo.whiteboard
           ? PenTool
           : memo.infographic
@@ -415,7 +416,8 @@ export const MemoCard = ({
       <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] font-semibold leading-5 tracking-[-0.012em] text-slate-950">
         {memo.isPinned && <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-500" />}
         {CompactTypeIcon && <CompactTypeIcon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />}
-        <span className="min-w-0 flex-1 truncate">{memoTitle}</span>
+        <span className="min-w-0 flex-1 truncate" title={memoTitle}>{memoTitle}</span>
+        {sourceBadge}
         {connectorBadges}
         {sharedOwnerLabel ? (
           <span className="max-w-[7rem] shrink-0 truncate rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
@@ -437,69 +439,6 @@ export const MemoCard = ({
       )}
     </>
   );
-
-  if (notebookPath !== undefined) {
-    const checkbox = (
-        <input type="checkbox" aria-label={selectionControlLabel} checked={checked} readOnly onClick={event => onToggle(event)}
-          className={cn("ml-1 h-4 w-4 shrink-0 cursor-pointer", grid && "block", !selectionMode && "lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100")} />
-    );
-    const actions = (
-        <button type="button" data-memo-actions-trigger aria-label={t("memoCard.moreActions")} aria-haspopup="menu"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-workspace-selection lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100"
-          onClick={event => onOpenKeyboardContextMenu(event.currentTarget)}>
-          <MoreHorizontal className="h-4 w-4" />
-        </button>
-    );
-    const title = (
-        <button type="button" className={grid ? "flex h-8 w-full items-center rounded-md px-2 text-left text-sm text-slate-800 hover:bg-slate-50" : "web-notes-columns flex-1 text-left"} onClick={handleClick} onKeyDown={handleKeyDown}
-          onContextMenu={handleContextMenu} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd} onPointerCancel={handlePointerEnd} onLostPointerCapture={resetLongPress}>
-          <span className={cn("flex min-w-0 items-center gap-2", !grid && "text-[13px] font-medium text-slate-900")}>
-            <TreeMemoIcon memo={memo} />
-            <span className="truncate">{memoTitle}</span>
-            {memo.isPinned && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-500" />}
-          </span>
-          {!grid && <>
-          <span className="hidden truncate text-slate-500 sm:block">{notebookPath}</span>
-          <span className="hidden min-w-0 flex-wrap gap-1 py-1.5 lg:flex">
-            {memo.tags.map(tag => <span key={tag} className="max-w-full truncate rounded-md bg-workspace-hover px-1.5 py-0.5 text-slate-600">{tag}</span>)}
-          </span>
-          <time className="tabular-nums text-slate-500" dateTime={listTimestamp.value}>{listTimestampLabel}</time>
-          </>}
-        </button>
-    );
-    if (grid) {
-      const cell = (id: string) => {
-        switch (id) {
-          case "title": return title;
-          case "notebook": return notebookPath;
-          case "tags": return memo.tags.join(", ");
-          case "kind": return t(`webTree.${noteKind(memo)}`);
-          case "pinned": return t(memo.isPinned ? "webTree.pinned" : "webTree.unpinned");
-          case "excerpt": return memo.excerpt;
-          case "updated":
-          case "created":
-          case "visited": {
-            if (id === "visited" && grid.visitedAt === undefined) return null;
-            const time = id === "visited" ? new Date(grid.visitedAt!).toISOString() : id === "updated" ? memo.updatedAt : memo.createdAt;
-            return <time dateTime={time}>{formatMemoPreviewDate(time, i18n.resolvedLanguage ?? i18n.language, t("memoCard.yesterday"))}</time>;
-          }
-        }
-      };
-      return <tr ref={grid.measure} data-index={grid.index} data-memo-id={memo.id} draggable onDragStart={handleDragStart}
-        className={cn("group hover:bg-muted/25", checked && "edgeever-workspace-selection")}>
-        <td className={gridCell}>{checkbox}</td>
-        {grid.fields.map(field => <td key={field.id} className={gridCell}><div className={cn("flex min-h-8 items-center", field.id !== "title" && "px-2 text-sm text-slate-800")}>{cell(field.id)}</div></td>)}
-        <td className={gridCell}>{actions}</td>
-      </tr>;
-    }
-    return (
-      <article data-memo-id={memo.id} draggable onDragStart={handleDragStart}
-        className={cn("group flex items-center gap-2 border-b border-[var(--workspace-divider)] text-xs hover:bg-workspace-hover", checked && "edgeever-workspace-selection")}>
-        {checkbox}{title}{actions}
-      </article>
-    );
-  }
 
   return (
     <article
@@ -550,7 +489,7 @@ export const MemoCard = ({
             "min-w-0 flex-1 px-4 py-3.5 text-left touch-pan-y focus-visible:bg-slate-50 focus-visible:shadow-[inset_3px_0_0_rgb(148,163,184)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400/60 [-webkit-touch-callout:none] lg:py-3.5 transition-all duration-200",
             compact && "py-2 lg:py-1.5",
             showSelectionControl && "pl-3 lg:pl-3",
-            !isTrashView && !readOnlyShared && !multiSelectKeyDown && "lg:cursor-grab lg:active:cursor-grabbing",
+            !isTrashView && !readOnlyShared && !multiSelectKeyDown && "lg:active:cursor-grabbing",
             multiSelectKeyDown && "cursor-copy"
           )}
           onMouseMove={handleMouseMove}
@@ -570,6 +509,7 @@ export const MemoCard = ({
           <div className="mb-1.5 flex min-w-0 items-center gap-1.5 text-[14px] font-semibold tracking-[-0.012em] leading-snug text-slate-950">
             {memo.isPinned && <Star className="h-4 w-4 shrink-0 fill-amber-400 text-amber-500" />}
             <span className="min-w-0 truncate">{memoTitle}</span>
+            {sourceBadge}
           </div>
           {diagramLabel ? (
             <div className="space-y-1.5">
@@ -593,7 +533,7 @@ export const MemoCard = ({
               ) : null}
             </div>
           ) : memo.poster ? (
-            <div className="flex items-center gap-1.5 text-xs text-slate-500"><FileText className="h-3.5 w-3.5" aria-hidden="true" /><span>{t("poster.name")}</span></div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500"><ImageIcon className="h-3.5 w-3.5" aria-hidden="true" /><span>{t("poster.name")}</span></div>
           ) : memo.whiteboard ? (
             <div className="flex items-center gap-1.5 text-xs text-slate-500"><PenTool className="h-3.5 w-3.5" aria-hidden="true" /><span>{t("whiteboard.name")}</span></div>
           ) : memo.infographic ? (

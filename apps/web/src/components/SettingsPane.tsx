@@ -1,3 +1,5 @@
+import { PluginPreferences } from "./settings/PluginPreferences";
+import type { EdgeEverPluginHost } from "@/lib/plugins/plugin-host";
 import type { SidebarSettingsProps } from "@/components/settings/SidebarSettingsItem";
 import {
   AudioLines,
@@ -11,6 +13,7 @@ import {
   KeyRound,
   LayoutTemplate,
   Plug,
+  Puzzle,
   Share2,
   Shield,
   SlidersHorizontal,
@@ -35,7 +38,7 @@ import { AuthorXSettingsLink } from "./settings/AuthorXSettingsLink";
 import { FeedbackLink } from "./settings/FeedbackLink";
 import { GitHubStarSettingsLink } from "./settings/GitHubStarSettingsLink";
 import type { StartupNotebookSettingsProps } from "./settings/StartupNotebookSettingsItem";
-import { PreferenceCard, type WorkspaceLayoutSetting } from "./settings/PreferenceCard";
+import { PreferenceCard } from "./settings/PreferenceCard";
 import { SponsorSettingsLink } from "./settings/SponsorSettingsLink";
 import { ThemeToggle } from "./ThemeToggle";
 import type { AuthUser } from "@edgeever/shared";
@@ -71,12 +74,12 @@ const subscribeViewport = (callback: () => void) => {
 };
 
 interface SettingsPaneProps {
-  workspaceLayout?: WorkspaceLayoutSetting;
   startupNotebook: StartupNotebookSettingsProps;
   onClose: () => void;
   onOpenTemplates: () => void;
   onOpenAiPrompts: () => void;
   sidebarSettings: SidebarSettingsProps;
+  pluginHost: EdgeEverPluginHost;
   imageCompressionEnabled: boolean;
   onImageCompressionChange: (enabled: boolean) => void;
   shortcutSettings: ShortcutSettings;
@@ -109,7 +112,7 @@ const SettingsLoadingFallback = () => {
   return <div role="status" className="p-6 text-sm text-slate-500">{t("workspace.loading.settings")}</div>;
 };
 
-type TabKey = "general" | "reading" | "editing" | "shortcuts" | "users" | "data" | "ai" | "mcp" | "connectors" | "speech" | "sharing" | "advanced" | "account" | "system";
+type TabKey = "plugins" | "general" | "reading" | "editing" | "shortcuts" | "users" | "data" | "ai" | "mcp" | "connectors" | "speech" | "sharing" | "advanced" | "account" | "system";
 
 interface TabItem {
   key: TabKey;
@@ -119,12 +122,12 @@ interface TabItem {
 }
 
 export const SettingsPane = ({
-  workspaceLayout,
   startupNotebook,
   onClose,
   onOpenTemplates,
   onOpenAiPrompts,
   sidebarSettings,
+  pluginHost,
   imageCompressionEnabled,
   onImageCompressionChange,
   shortcutSettings,
@@ -173,6 +176,7 @@ export const SettingsPane = ({
       label: t("settings.tabs.shortcuts"),
       icon: Keyboard,
     },
+    { key: "plugins", label: t("plugins.settings.title"), icon: Puzzle },
     {
       key: "ai",
       label: t("settings.tabs.ai"),
@@ -277,7 +281,6 @@ export const SettingsPane = ({
             <PreferenceCard
               sidebarSettings={sidebarSettings}
               section={key}
-              workspaceLayout={workspaceLayout}
               startupNotebook={startupNotebook}
               demoMode={demoMode}
               imageCompressionEnabled={imageCompressionEnabled}
@@ -295,6 +298,8 @@ export const SettingsPane = ({
             ) : null}
           </div>
         );
+      case "plugins":
+        return <PluginPreferences host={pluginHost} sidebar={sidebarSettings} />;
       case "shortcuts":
         return (
           <div className="grid gap-6">

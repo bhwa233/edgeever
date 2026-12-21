@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Home, Plus, Search, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { CreateMemoMenu } from "./CreateMemoMenu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CreateMemoTypeItems } from "./CreateMemoTypeItems";
 import {
   Drawer,
   DrawerContent,
@@ -60,8 +61,6 @@ export const MobileBottomNav = ({
   canCreateMemo,
   isCreating,
   onCreateMemo,
-  onOpenTemplates,
-  onOpenImport,
   onHome,
   onOpenSettings,
 }: {
@@ -69,8 +68,6 @@ export const MobileBottomNav = ({
   canCreateMemo: boolean;
   isCreating: boolean;
   onCreateMemo: (kind?: NoteCreateKind) => void;
-  onOpenTemplates: () => void;
-  onOpenImport: () => void;
   onHome: () => void;
   onOpenSettings: () => void;
 }) => {
@@ -85,17 +82,22 @@ export const MobileBottomNav = ({
     >
       <div className="relative grid h-mobile-bottom-nav grid-cols-3 items-center">
         <MobileBottomNavButton active={activeItem === "home"} icon={<Home className="h-5 w-5" />} label={t("nav.home")} onClick={onHome} />
-        <CreateMemoMenu onCreateMemo={onCreateMemo} onOpenTemplates={onOpenTemplates} onOpenImport={onOpenImport} align="center" side="top">
-          <button
-            className="flex h-mobile-touch flex-col items-center justify-center gap-0.5 rounded-md text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
-            type="button"
-            aria-label={createMemoLabel}
-            disabled={!canCreateMemo || isCreating}
-          >
-            <Plus className="h-5 w-5" />
-            <span>{t("nav.createMemo")}</span>
-          </button>
-        </CreateMemoMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="flex h-mobile-touch flex-col items-center justify-center gap-0.5 rounded-md text-xs font-medium text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              aria-label={createMemoLabel}
+              disabled={!canCreateMemo || isCreating}
+            >
+              <Plus className="h-5 w-5" />
+              <span>{t("nav.createMemo")}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" side="top" sideOffset={8} className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto">
+            <CreateMemoTypeItems onCreateMemo={onCreateMemo} />
+          </DropdownMenuContent>
+        </DropdownMenu>
         <MobileBottomNavButton active={activeItem === "settings"} icon={<UserRound className="h-5 w-5" />} label={t("nav.mine")} notice={deployedUpdateUnseen} onClick={onOpenSettings} />
       </div>
     </nav>

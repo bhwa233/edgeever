@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { readGlobalsCss } from "../styles/read-globals-css.mjs";
 
-const source = readFileSync(new URL("./NotebookPane.tsx", import.meta.url), "utf8");
+const source = [
+  readFileSync(new URL("./notebook-pane/SidebarPrimitives.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("./notebook-pane/SyncStatusBar.tsx", import.meta.url), "utf8"),
+  readFileSync(new URL("./NotebookPane.tsx", import.meta.url), "utf8"),
+].join("\n");
 
 test("keeps proactive AI out of primary navigation", () => {
   const primaryNav = source.split('aria-label={t("notebookPane.entries")}>')[1]?.split("</nav>")[0];
@@ -14,18 +18,27 @@ test("keeps proactive AI out of primary navigation", () => {
   expect(entries).not.toContain('t("companion.navTitle")');
   expect(entries).not.toContain("onOpenCompanion");
   expect(entries).not.toContain('t("todoReminders.navTitle")');
-  expect(entries).toContain("pluginSnapshot.sidebarItems.map");
+  expect(entries).toContain("pluginSnapshot.sidebarItems.filter(item => !item.view || (allowDocks && !item.view.tree)).map");
 });
 
 test("keeps the desktop create-note control compact with one neutral outline", () => {
+  const css = readGlobalsCss();
+
   expect(source).toContain('rounded-xl border border-slate-200/90');
-  expect(source).toContain('<CreateMemoMenu {...createMenuProps}>');
-  expect(source).not.toContain('onClick={() => onCreateMemo()}');
-  expect(source).not.toContain('t("diagram.moreTypes")');
+  expect(source).toContain('className="group flex h-10 max-w-[calc(100%-2.25rem)]');
+  expect(source).toContain('className="group relative flex h-10 min-w-9 flex-1');
+  expect(source).toContain('before:inset-y-2');
+  expect(source).toContain('data-[state=open]:bg-workspace-selection data-[state=open]:text-slate-950');
+  expect(source).toContain('t("diagram.moreTypes")');
+  expect(source).toContain('group-data-[state=open]:rotate-180');
+  expect(source).toContain("edgeever-create-memo-split__more-label");
+  expect(css).toContain(".edgeever-create-memo-split__more-label");
+  expect(css).toContain("@container (max-width: 11.749rem)");
+  expect(source).not.toContain('focus-visible:ring-inset focus-visible:ring-emerald-500');
   expect(source).not.toContain('title={t("notebookPane.newMemo")}');
 });
 
-test("keeps the desktop sync status bar and sidebar chrome compact and includes template creation in the new note menu", () => {
+test("keeps the desktop sync status bar and sidebar chrome compact and folds template creation into the more-types menu", () => {
   const syncBar = source.split("const SyncStatusBar")[1]?.split("export const NotebookPane")[0];
 
   expect(syncBar).toContain("h-6 border-transparent bg-transparent px-1.5 text-slate-500");
@@ -35,7 +48,7 @@ test("keeps the desktop sync status bar and sidebar chrome compact and includes 
   expect(syncBar).not.toContain("mb-3");
   expect(source).toContain('className="px-3 pt-1"');
   expect(source).toContain('className="hidden shrink-0 px-3 pb-1.5 pt-1 lg:block"');
-  expect(source).toContain("const createMenuProps = { onCreateMemo, onOpenTemplates, onOpenImport }");
+  expect(source).toContain('className="group flex h-10 max-w-[calc(100%-2.25rem)]');
   expect(source).toContain('className="mb-1 space-y-1"');
   expect(source).not.toContain("mb-1 hidden h-8 w-full items-center justify-start gap-2");
   expect(source).not.toContain("mb-3 hidden h-8 w-full");
@@ -44,22 +57,54 @@ test("keeps the desktop sync status bar and sidebar chrome compact and includes 
   expect(source).not.toContain('className="mb-2 space-y-1"');
 });
 
-test("lists diagram, whiteboard, template, and import entries in the create menu without beta badges", () => {
-  const createTypeMenu = readFileSync(new URL("./CreateMemoMenu.tsx", import.meta.url), "utf8");
-  const diagramSection = createTypeMenu?.split('onCreateMemo("infographic")')[0];
-  const workspace = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
+test("groups create-menu entries consistently across desktop and mobile without beta badges", () => {
+  const createTypeMenu = readFileSync(new URL("./CreateMemoTypeItems.tsx", import.meta.url), "utf8");
+  const mobileChrome = readFileSync(new URL("./WorkspaceMobileChrome.tsx", import.meta.url), "utf8");
+  const memoCard = readFileSync(new URL("./MemoCard.tsx", import.meta.url), "utf8");
+  const workspace = [
+    readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("./workspace/WorkspaceSidebarAndList.tsx", import.meta.url), "utf8"),
+  ].join("\n");
 
-  expect(createTypeMenu).toContain('onCreateMemo()');
-  expect(createTypeMenu).toContain('onCreateMemo("mind-map")');
-  expect(createTypeMenu).toContain('onCreateMemo("flowchart")');
-  expect(createTypeMenu).toContain('onCreateMemo("architecture")');
-  expect(createTypeMenu).toContain('onCreateMemo("whiteboard")');
-  expect(createTypeMenu).toContain('onCreateMemo("table")');
-  expect(createTypeMenu).toContain('t("templates.useTemplate")');
+  expect(source).toContain('import { CreateMemoTypeItems } from "./CreateMemoTypeItems";');
+  expect(source).toContain("<CreateMemoTypeItems");
+  expect(mobileChrome).toContain('import { CreateMemoTypeItems } from "./CreateMemoTypeItems";');
+  expect(mobileChrome).toContain("<CreateMemoTypeItems onCreateMemo={onCreateMemo} />");
+
+  const docsGroupIndex = createTypeMenu.indexOf('t("diagram.createGroups.docsAndData")');
+  const diagramsGroupIndex = createTypeMenu.indexOf('t("diagram.createGroups.diagramsAndWhiteboard")');
+  const visualsGroupIndex = createTypeMenu.indexOf('t("diagram.createGroups.visuals")');
+  const templatesIndex = createTypeMenu.indexOf('t("templates.useTemplate")');
+
+  expect(docsGroupIndex).toBeGreaterThan(-1);
+  expect(diagramsGroupIndex).toBeGreaterThan(docsGroupIndex);
+  expect(visualsGroupIndex).toBeGreaterThan(diagramsGroupIndex);
+  expect(templatesIndex).toBeGreaterThan(visualsGroupIndex);
+
+  expect(createTypeMenu.indexOf("onCreateMemo()")).toBeGreaterThan(docsGroupIndex);
+  expect(createTypeMenu.indexOf('onCreateMemo("table")')).toBeGreaterThan(createTypeMenu.indexOf("onCreateMemo()"));
+  expect(createTypeMenu.indexOf('onCreateMemo("table")')).toBeLessThan(diagramsGroupIndex);
+
+  expect(createTypeMenu.indexOf('onCreateMemo("mind-map")')).toBeGreaterThan(diagramsGroupIndex);
+  expect(createTypeMenu.indexOf('onCreateMemo("flowchart")')).toBeGreaterThan(createTypeMenu.indexOf('onCreateMemo("mind-map")'));
+  expect(createTypeMenu.indexOf('onCreateMemo("architecture")')).toBeGreaterThan(createTypeMenu.indexOf('onCreateMemo("flowchart")'));
+  expect(createTypeMenu.indexOf('onCreateMemo("whiteboard")')).toBeGreaterThan(createTypeMenu.indexOf('onCreateMemo("architecture")'));
+  expect(createTypeMenu.indexOf('onCreateMemo("whiteboard")')).toBeLessThan(visualsGroupIndex);
+
+  expect(createTypeMenu.indexOf('onCreateMemo("infographic")')).toBeGreaterThan(visualsGroupIndex);
+  expect(createTypeMenu.indexOf('onCreateMemo("poster")')).toBeGreaterThan(createTypeMenu.indexOf('onCreateMemo("infographic")'));
+  expect(createTypeMenu.indexOf('onCreateMemo("poster")')).toBeLessThan(templatesIndex);
+
+  const posterItem = createTypeMenu.split('onCreateMemo("poster")')[1]?.split("</DropdownMenuItem>")[0] ?? "";
+  expect(posterItem).toContain("<ImageIcon");
+  expect(posterItem).not.toContain("<FileText");
+  expect(memoCard).toContain("<ImageIcon");
+  expect(memoCard).not.toContain("FileText");
+
   expect(createTypeMenu).toContain('t("noteImport.importNotes")');
   expect(createTypeMenu).toContain("onSelect={onOpenImport}");
-  expect(workspace).toContain("onOpenImport: () => noteImport.open(");
-  expect(diagramSection).not.toContain("DiagramBetaBadge");
+  expect(workspace).toContain("onOpenImport={() => runtime.noteImport.open(");
+  expect(createTypeMenu).not.toContain("DiagramBetaBadge");
   expect(createTypeMenu).not.toContain("Beta");
 });
 
@@ -83,8 +128,7 @@ describe("NotebookPane sidebar collapse", () => {
     const rail = source.split('data-notebook-sidebar-rail')[1]?.split(") : (")[0];
 
     expect(rail).toContain('aria-label={t("notebookPane.newMemo")}');
-    expect(rail).toContain("<CreateMemoMenu");
-    expect(rail).not.toContain("<LayoutGrid");
+    expect(rail).toContain("<LayoutGrid");
     expect(rail).toContain("navigation.map");
     expect(rail).toContain('label={t("notebookPane.notebooks")}');
     expect(rail).toContain("renderShortcuts(true)");
@@ -94,7 +138,10 @@ describe("NotebookPane sidebar collapse", () => {
   });
 
   test("wires the desktop workspace grid to a collapsed notebook column", () => {
-    const workspace = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
+    const workspace = [
+      readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8"),
+      readFileSync(new URL("./workspace/WorkspaceSidebarAndList.tsx", import.meta.url), "utf8"),
+    ].join("\n");
     const css = readGlobalsCss();
 
     expect(workspace).toContain("desktopNotebookSidebarCollapsed");
@@ -113,10 +160,8 @@ describe("NotebookPane tree expansion persistence", () => {
 
     expect(source).toContain("readNotebookTreeCollapsedIdsPreference");
     expect(source).toContain("writeNotebookTreeCollapsedIdsPreference(collapsedNotebookIds)");
-    expect(source).toContain("collapsedNotebookIds={visibleCollapsedIds}");
-    expect(source).toContain("!treeNavigation.expandedNotebookIds.has(notebook.id)");
-    expect(source).toContain(": collapsedNotebookIds;");
-    expect(treeItemSource).toContain("const open = !collapsedNotebookIds.has(node.id)");
+    expect(source).toContain("collapsedNotebookIds={collapsedNotebookIds}");
+    expect(treeItemSource).toContain("const open = hasFolders ? !collapsedNotebookIds.has(node.id) : expanded");
     expect(treeItemSource).not.toContain("const [open, setOpen] = useState(true)");
     expect(treeItemSource).not.toContain("if (hasSelectedDescendant) {");
   });
@@ -214,13 +259,18 @@ describe("SidebarTrashShortcut", () => {
 
 describe("Shared-with-me sidebar visibility", () => {
   test("hides the shared-with-me sidebar entry unless active shares exist or the shared view is open", () => {
-    const workspace = readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8");
+    const workspace = [
+      readFileSync(new URL("./WorkspaceApp.tsx", import.meta.url), "utf8"),
+      readFileSync(new URL("../hooks/useWorkspaceQueries.ts", import.meta.url), "utf8"),
+      readFileSync(new URL("../hooks/useWorkspaceRuntimeEffects.ts", import.meta.url), "utf8"),
+      readFileSync(new URL("./workspace/WorkspaceSidebarAndList.tsx", import.meta.url), "utf8"),
+    ].join("\n");
 
     expect(workspace).toContain('queryKey: ["shared-with-me-summary", user?.id]');
     expect(workspace).toContain("api.getSharedWithMeSummary()");
     expect(workspace).toContain("error instanceof ApiRequestError && error.status === 404");
     expect(workspace).toContain("Boolean(sharedWithMeSummaryQuery.data?.hasShared) || memoView === \"shared\"");
-    expect(workspace).toContain("showSharedWithMe={showSharedWithMeEntry}");
+    expect(workspace).toContain("showSharedWithMe={queries.showSharedWithMeEntry}");
     expect(workspace).toContain('queryClient.invalidateQueries({ queryKey: ["shared-with-me-summary"] })');
   });
 });

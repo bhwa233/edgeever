@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function openWorkspace(page: Page) {
+  // Keep shared-account community plugins and their trust prompts out of native sidebar tests.
+  await page.route("**/api/v1/workspace-extensions", route => route.fulfill({ json: { extensions: [] } }));
   await page.goto("/");
   const sidebar = page.locator("#edgeever-notebook-sidebar");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -49,31 +51,4 @@ test("hiding every shortcut removes the toolbar and profile settings can restore
   await finish();
   await expect(tools.getByRole("button").first()).toHaveAccessibleName("标签");
   await expect(sidebar.getByRole("button", { name: "全部笔记", exact: true })).toBeVisible();
-});
-
-test("tree and columns share sidebar choices and search only appears in tree navigation", async ({ page }) => {
-  const { button, sidebar, customize, finish, toggle, tools } = await openWorkspace(page);
-  const layout = async (name: string) => {
-    await page.getByRole("combobox", { name: "工作区布局" }).click();
-    await page.getByRole("option", { name, exact: true }).click();
-  };
-  await customize();
-  await expect(toggle("搜索笔记")).toHaveCount(0);
-  await toggle("标签").click();
-  await button("完成").click();
-  await layout("目录树与编辑器");
-  await button("自定义").click();
-  await expect(toggle("标签")).not.toBeChecked();
-  await button("移动搜索笔记").press("ArrowDown");
-  await toggle("附件").click();
-  await finish();
-  await expect(tools.getByRole("button").first()).toHaveAccessibleName("模板");
-  const nav = sidebar.getByRole("navigation", { name: "笔记入口" });
-  await expect(nav.getByRole("button").first()).toHaveAccessibleName("全部笔记");
-  await expect(nav.getByRole("button").nth(1)).toHaveAccessibleName("搜索笔记");
-  await button("个人中心").click();
-  await layout("三栏布局");
-  await button("返回上一页").click();
-  await expect(tools.getByRole("button").first()).toHaveAccessibleName("模板");
-  await expect(sidebar.getByRole("button", { name: "搜索笔记" })).toHaveCount(0);
 });

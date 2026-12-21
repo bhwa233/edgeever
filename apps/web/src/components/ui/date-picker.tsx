@@ -1,4 +1,3 @@
-import { tableDateTimeText } from "../../lib/table-search";
 import { useState, type ReactNode } from "react";
 import { CalendarDays, Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,20 +10,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (day: Date) => `${String(day.getFullYear()).padStart(4, "0")}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 
-export function DatePicker({ value, onChange, label, withTime, disabled, className, required, renderValue }: {
-  renderValue?: (text: string) => ReactNode;
+export function DatePicker({ value, onChange, label, withTime, disabled, className, required, quietEmpty = false, defaultOpen = false, onOpenChange, renderValue }: {
+  defaultOpen?: boolean; onOpenChange?: (open: boolean) => void;
+  renderValue?: (value: string) => ReactNode;
   value: string; onChange: (value: string) => void; label: string; withTime?: boolean;
-  disabled?: boolean; className?: string; required?: boolean;
+  disabled?: boolean; className?: string; required?: boolean; quietEmpty?: boolean;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const parsed = new Date(withTime ? value : `${value}T00:00:00`);
   const selected = Number.isFinite(parsed.getTime()) && (withTime || dayKey(parsed) === value) ? parsed : undefined;
-  const [draft, setDraft] = useState<Date>();
-  const [month, setMonth] = useState(() => new Date());
+  const [draft, setDraft] = useState<Date | undefined>(() => defaultOpen ? selected ?? (withTime ? new Date() : undefined) : undefined);
+  const [month, setMonth] = useState(() => selected ?? new Date());
   const finish = (next: string) => {
     setOpen(false);
     if (next !== value) onChange(next);
+    onOpenChange?.(false);
   };
   const choose = (day: Date) => {
     if (!withTime) return finish(dayKey(day));
@@ -33,7 +34,8 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
     setDraft(next);
     setMonth(next);
   };
-  const display = withTime ? tableDateTimeText(value) : value;
+  const display = selected && withTime ? `${dayKey(selected)} ${pad(selected.getHours())}:${pad(selected.getMinutes())}` : value;
+  const isQuietEmpty = quietEmpty && !value;
   return <Popover open={open} onOpenChange={next => {
     if (next) {
       const initial = selected ?? new Date();
@@ -42,15 +44,41 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
       setDraft(withTime ? initial : selected);
     }
     setOpen(next);
+    onOpenChange?.(next);
   }}>
     <PopoverTrigger asChild>
       <Button type="button" variant="outline" disabled={disabled} aria-label={label} data-value={value}
-        className={cn("h-9 min-w-0 justify-start gap-2 px-2 font-normal tabular-nums", !value && "text-muted-foreground", className)}>
-        <CalendarDays className="size-3.5 shrink-0" /><span className="truncate">{display ? renderValue?.(display) ?? display : t("datePicker.choose")}</span>
+        className={cn("h-9 min-w-0 justify-start gap-1.5 px-2 font-normal tabular-nums", !value && "text-slate-400", className)}>
+        {isQuietEmpty ? (
+          <>
+            {!open && (
+              <span
+                aria-hidden="true"
+                className="text-slate-300 dark:text-slate-400/40 md:group-hover/cell:hidden md:group-focus-within/cell:hidden"
+              >
+                —
+              </span>
+            )}
+            <span
+              className={cn(
+                "min-w-0 items-center gap-1.5 text-xs text-slate-400",
+                open ? "inline-flex" : "inline-flex md:hidden md:group-hover/cell:inline-flex md:group-focus-within/cell:inline-flex",
+              )}
+            >
+              <CalendarDays className="size-3.5 shrink-0 text-slate-400/80" aria-hidden="true" />
+              <span className="truncate">{t("datePicker.choose")}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            <CalendarDays className="size-3.5 shrink-0 text-slate-400/80" aria-hidden="true" />
+            <span className="truncate">{display ? renderValue ? renderValue(display) : display : t("datePicker.choose")}</span>
+          </>
+        )}
       </Button>
     </PopoverTrigger>
     {required && <input type="text" className="sr-only" tabIndex={-1} aria-label={label} required value={value} onChange={() => {}} />}
-    {open && <PopoverContent aria-label={label} className="w-72 max-w-[calc(100vw-1rem)]">
+    {open && <PopoverContent aria-label={label} className="click-outside-ignore pointer-events-auto w-72 max-w-[calc(100vw-1rem)]">
       <Calendar month={month} onMonthChange={setMonth} selected={draft} onSelect={choose} />
       {withTime && draft && <div className="flex items-center gap-2 border-t px-3 py-2">
         <Clock className="size-4 text-muted-foreground" />
@@ -62,7 +90,7 @@ export function DatePicker({ value, onChange, label, withTime, disabled, classNa
             setDraft(next);
           }}>
           <SelectTrigger className="h-8 flex-1 tabular-nums" aria-label={t(`datePicker.${unit}`)}><SelectValue /></SelectTrigger>
-          <SelectContent>{Array.from({ length: unit === "hour" ? 24 : 60 }, (_, i) => <SelectItem key={i} value={pad(i)}>{pad(i)}</SelectItem>)}</SelectContent>
+          <SelectContent className="click-outside-ignore">{Array.from({ length: unit === "hour" ? 24 : 60 }, (_, i) => <SelectItem key={i} value={pad(i)}>{pad(i)}</SelectItem>)}</SelectContent>
         </Select>)}
       </div>}
       <div className="flex flex-wrap items-center justify-between border-t p-1">

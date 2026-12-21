@@ -1,5 +1,5 @@
-import { TableSortRules, TableViewTabs } from "./TableViewControls";
-import type { TableField, TableViewSort } from "@edgeever/shared";
+import { TableSortRules, TableViewTabs } from "./WebCategoryControls";
+import type { TableField } from "@edgeever/shared";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,16 +14,10 @@ import { DropdownMenuCheckboxItem, DropdownMenuItem } from "./ui/dropdown-menu";
 
 export type WebNotesOptions = {
   visible: boolean;
-  scope: string;
-  visits: { id: string; at: number }[];
-  sorts: TableViewSort[];
-  setSorts: (sorts: TableViewSort[]) => void;
   category: Category;
   categories: Category[];
   setCategories: (items: Category[]) => void;
   selectCategory: (item: Category) => void;
-  visited?: Record<string, number>;
-  removeVisits: (ids: string[]) => void;
   clearVisits: () => void;
 };
 
@@ -31,7 +25,7 @@ const kinds = ["document", "table", "mind-map", "flowchart", "architecture", "wh
 const input = "min-w-0 rounded-md border border-[var(--workspace-divider)] bg-card px-2 py-1.5 text-sm";
 const needsValue = (rule: Rule) => rule.field !== "pinned" && rule.op !== "empty" && rule.op !== "inbox";
 
-export const categoryLabel = (item: Category, t: TFunction) => item.name ?? (item.id === "all" ? t("options.memoFilter.all") : t(`webTree.${item.id}`));
+export const categoryLabel = (item: Category, t: TFunction) => item.name ?? (item.id === "all" ? t("options.memoFilter.all") : t(`smartNotes.${item.id}`));
 
 export function WebCategories({ fields, options, notebooks, filter, onFilter }: {
   fields: TableField[];
@@ -68,8 +62,8 @@ export function WebCategories({ fields, options, notebooks, filter, onFilter }: 
       icon={item => item.id === "recent" ? History : item.id === "pinned" ? Star : item.id === "inbox" ? Inbox : Table2}
       onSelect={selectCategory} onRename={item => item.name && edit(item, true)}
       onMove={(item, target) => move(item.id, categories.indexOf(target))}
-      addLabel={t("webTree.add")} onAdd={() => edit({ id: createClientUuid(), name: "", rules: [] })}
-      menuLabel={t("webTree.actions", { name: label(category) })}
+      addLabel={t("smartNotes.add")} onAdd={() => edit({ id: createClientUuid(), name: "", rules: [] })}
+      menuLabel={t("smartNotes.actions", { name: label(category) })}
       menu={item => {
         const active = item.id === category.id;
         const index = categories.indexOf(item);
@@ -80,42 +74,42 @@ export function WebCategories({ fields, options, notebooks, filter, onFilter }: 
               if (!checked && entry.id === category.id) selectCategory(categories[0]);
               update({ ...entry, hidden: !checked });
             }}>
-              {entry.hidden ? t("webTree.restore", { name: label(entry) }) : label(entry)}
+              {entry.hidden ? t("smartNotes.restore", { name: label(entry) }) : label(entry)}
             </DropdownMenuCheckboxItem>)}
-          <DropdownMenuItem onSelect={() => setSortDraft(item)}>{t("webTree.sortRules")}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setSortDraft(item)}>{t("smartNotes.sortRules")}</DropdownMenuItem>
           {item.name && <>
-            <DropdownMenuItem onSelect={() => edit(item)}>{t("webTree.edit")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => edit(item, true)}>{t("webTree.rename")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => edit({ ...item, id: createClientUuid(), name: t("webTree.copyName", { name: item.name }) })}>{t("webTree.copy")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => edit(item)}>{t("smartNotes.edit")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => edit(item, true)}>{t("smartNotes.rename")}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => edit({ ...item, id: createClientUuid(), name: t("smartNotes.copyName", { name: item.name }) })}>{t("smartNotes.copy")}</DropdownMenuItem>
           </>}
-          {item.id === "recent" && <DropdownMenuItem onSelect={() => { if (window.confirm(t("webTree.confirmClear"))) options.clearVisits(); }}>{t("webTree.clear")}</DropdownMenuItem>}
-          {position > 1 && <DropdownMenuItem onSelect={() => move(item.id, categories.indexOf(visible[position - 1]))}>{t("webTree.left")}</DropdownMenuItem>}
-          {index > 0 && position < visible.length - 1 && <DropdownMenuItem onSelect={() => move(item.id, categories.indexOf(visible[position + 1]))}>{t("webTree.right")}</DropdownMenuItem>}
+          {item.id === "recent" && <DropdownMenuItem onSelect={() => { if (window.confirm(t("smartNotes.confirmClear"))) options.clearVisits(); }}>{t("smartNotes.clear")}</DropdownMenuItem>}
+          {position > 1 && <DropdownMenuItem onSelect={() => move(item.id, categories.indexOf(visible[position - 1]))}>{t("smartNotes.left")}</DropdownMenuItem>}
+          {index > 0 && position < visible.length - 1 && <DropdownMenuItem onSelect={() => move(item.id, categories.indexOf(visible[position + 1]))}>{t("smartNotes.right")}</DropdownMenuItem>}
           {index > 0 && <DropdownMenuItem onSelect={() => {
             if (active) selectCategory(categories[0]);
             if (item.name) setCategories(categories.filter(entry => entry !== item));
             else update({ ...item, hidden: true });
-          }}>{t(item.name ? "webTree.delete" : "webTree.hide")}</DropdownMenuItem>}
+          }}>{t(item.name ? "smartNotes.delete" : "smartNotes.hide")}</DropdownMenuItem>}
           {index > 0 && hidden.map(entry => <DropdownMenuItem key={entry.id} onSelect={() => update({ ...entry, hidden: false })}>
-            {t("webTree.restore", { name: label(entry) })}
+            {t("smartNotes.restore", { name: label(entry) })}
           </DropdownMenuItem>)}
         </>;
       }} />
     {category.name && filter !== (category.filter ?? "all") && <>
-      <button className="shrink-0 text-blue-600" onClick={() => update({ ...category, filter })}>{t("webTree.save")}</button>
-      <button className="shrink-0" onClick={() => onFilter(category.filter ?? "all")}>{t("webTree.reset")}</button>
+      <button className="shrink-0 text-foreground underline" onClick={() => update({ ...category, filter })}>{t("smartNotes.save")}</button>
+      <button className="shrink-0" onClick={() => onFilter(category.filter ?? "all")}>{t("smartNotes.reset")}</button>
     </>}
     {sortDraft && <Dialog open onOpenChange={() => setSortDraft(undefined)}>
       <DialogContent aria-describedby={undefined} className="w-[calc(100%-1.5rem)] max-w-2xl p-4 sm:p-6">
-        <DialogTitle>{t("webTree.sortRules")} · {label(sortDraft)}</DialogTitle>
+        <DialogTitle>{t("smartNotes.sortRules")} · {label(sortDraft)}</DialogTitle>
         <TableSortRules fields={fields} sorts={categorySorts(sortDraft)} readOnly={false}
           setSorts={sorts => setSortDraft({ ...sortDraft, sorts })} />
-        <Button onClick={() => { update(sortDraft); setSortDraft(undefined); }}>{t("webTree.save")}</Button>
+        <Button onClick={() => { update(sortDraft); setSortDraft(undefined); }}>{t("smartNotes.save")}</Button>
       </DialogContent>
     </Dialog>}
     {draft && <Dialog open onOpenChange={() => setDraft(undefined)}>
       <DialogContent aria-describedby={undefined} className="max-h-[90dvh] grid-cols-1 overflow-auto">
-        <DialogTitle>{t(creating ? "webTree.add" : rename ? "webTree.rename" : "webTree.edit")}</DialogTitle>
+        <DialogTitle>{t(creating ? "smartNotes.add" : rename ? "smartNotes.rename" : "smartNotes.edit")}</DialogTitle>
         <form className="grid min-w-0 gap-4 text-sm" onSubmit={event => {
           event.preventDefault();
           const saved = { ...draft, name: draft.name!.trim(), rules: draft.rules.map(rule => ({ ...rule, value: rule.value.trim() })) };
@@ -128,46 +122,46 @@ export function WebCategories({ fields, options, notebooks, filter, onFilter }: 
           }
           setDraft(undefined);
         }}>
-          <input autoFocus required className={input} aria-label={t("webTree.categoryName")} placeholder={t("webTree.categoryName")}
+          <input autoFocus required className={input} aria-label={t("smartNotes.categoryName")} placeholder={t("smartNotes.categoryName")}
             value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} />
           {!rename && <>
-            <select className={input} aria-label={t("webTree.match")} value={draft.any ? "any" : "every"}
+            <select className={input} aria-label={t("smartNotes.match")} value={draft.any ? "any" : "every"}
               onChange={event => setDraft({ ...draft, any: event.target.value === "any" })}>
-              <option value="every">{t("webTree.every")}</option><option value="any">{t("webTree.any")}</option>
+              <option value="every">{t("smartNotes.every")}</option><option value="any">{t("smartNotes.any")}</option>
             </select>
             {draft.rules.map((rule, i) => <div key={i} className="flex min-w-0 flex-wrap items-center gap-1">
-              <select className={input} aria-label={t("webTree.field")} value={rule.field} onChange={event => {
+              <select className={input} aria-label={t("smartNotes.field")} value={rule.field} onChange={event => {
                 const field = event.target.value as Rule["field"];
                 changeRule(i, { field, op: operators[field][0], value: "" });
               }}>
-                {Object.keys(operators).map(field => <option key={field} value={field}>{t(`webTree.${field}`)}</option>)}
+                {Object.keys(operators).map(field => <option key={field} value={field}>{t(`smartNotes.${field}`)}</option>)}
               </select>
-              <select className={input} aria-label={t("webTree.operator")} value={rule.op} onChange={event => changeRule(i, { ...rule, op: event.target.value })}>
-                {operators[rule.field].map(op => <option key={op} value={op}>{t(op === "empty" ? "webTree.noTags" : `webTree.${op}`)}</option>)}
+              <select className={input} aria-label={t("smartNotes.operator")} value={rule.op} onChange={event => changeRule(i, { ...rule, op: event.target.value })}>
+                {operators[rule.field].map(op => <option key={op} value={op}>{t(op === "empty" ? "smartNotes.noTags" : `smartNotes.${op}`)}</option>)}
               </select>
               {needsValue(rule) && (rule.field === "notebook" || rule.field === "kind"
-                ? <select required className={input + " flex-1"} aria-label={t("webTree.value")} value={rule.value} onChange={event => changeRule(i, { ...rule, value: event.target.value })}>
-                    <option value="" disabled>{t("webTree.value")}</option>
-                    {rule.field === "kind" ? kinds.map(kind => <option key={kind} value={kind}>{t(`webTree.${kind}`)}</option>)
+                ? <select required className={input + " flex-1"} aria-label={t("smartNotes.value")} value={rule.value} onChange={event => changeRule(i, { ...rule, value: event.target.value })}>
+                    <option value="" disabled>{t("smartNotes.value")}</option>
+                    {rule.field === "kind" ? kinds.map(kind => <option key={kind} value={kind}>{t(`smartNotes.${kind}`)}</option>)
                       : notebooks.map(book => <option key={book.id} value={book.id}>{book.selectLabel}</option>)}
                   </select>
-                : <input required className={input + " w-24 flex-1"} aria-label={t("webTree.value")} value={rule.value} onChange={event => changeRule(i, { ...rule, value: event.target.value })} />)}
-              <IconTooltip label={t("webTree.removeRule")}><button type="button" aria-label={t("webTree.removeRule")} onClick={() => setDraft({ ...draft, rules: draft.rules.filter((_, j) => i !== j) })}><X className="h-4 w-4" /></button></IconTooltip>
+                : <input required className={input + " w-24 flex-1"} aria-label={t("smartNotes.value")} value={rule.value} onChange={event => changeRule(i, { ...rule, value: event.target.value })} />)}
+              <IconTooltip label={t("smartNotes.removeRule")}><button type="button" aria-label={t("smartNotes.removeRule")} onClick={() => setDraft({ ...draft, rules: draft.rules.filter((_, j) => i !== j) })}><X className="h-4 w-4" /></button></IconTooltip>
             </div>)}
-            <button type="button" className="text-left text-blue-600" onClick={() => setDraft({ ...draft, rules: [...draft.rules, { field: "notebook", op: "belongs", value: "" }] })}>＋ {t("webTree.addRule")}</button>
-            <label className="flex items-center justify-between">{t("webTree.filter")}
+            <button type="button" className="text-left text-foreground underline" onClick={() => setDraft({ ...draft, rules: [...draft.rules, { field: "notebook", op: "belongs", value: "" }] })}>＋ {t("smartNotes.addRule")}</button>
+            <label className="flex items-center justify-between">{t("smartNotes.filter")}
               <select className={input} value={draft.filter ?? "all"} onChange={event => setDraft({ ...draft, filter: event.target.value as MemoFilterMode })}>
                 {getMemoFilterOptions(t).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
-            <div>{t("webTree.sort")}</div>
+            <div>{t("smartNotes.sort")}</div>
             <TableSortRules fields={fields} readOnly={false} sorts={categorySorts(draft)}
               setSorts={sorts => setDraft({ ...draft, sorts })} />
           </>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={() => setDraft(undefined)}>{t("common.cancel")}</Button>
             <Button type="submit" disabled={!draft.name?.trim() || !draft.rules.length || draft.rules.some(rule => needsValue(rule) && !rule.value.trim())}>
-              {t(creating ? "webTree.create" : "webTree.save")}
+              {t(creating ? "smartNotes.create" : "smartNotes.save")}
             </Button>
           </div>
         </form>

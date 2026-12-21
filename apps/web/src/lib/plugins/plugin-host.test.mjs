@@ -1221,9 +1221,10 @@ describe("EdgeEverPluginHost revocation enforcement", () => {
       icon: "list-todo",
       badge: 3,
       badgeTone: "default",
+      active: false,
     }]);
-    handle.update({ badge: 2, badgeTone: "danger" });
-    expect(host.getSnapshot().sidebarItems[0]).toMatchObject({ badge: 2, badgeTone: "danger" });
+    handle.update({ badge: 2, badgeTone: "danger", active: true });
+    expect(host.getSnapshot().sidebarItems[0]).toMatchObject({ badge: 2, badgeTone: "danger", active: true });
     await host.runSidebarItem("org.edgeever.tasks", "tasks");
     expect(sidebarClicks).toBe(1);
     const second = context.ui.sidebar.registerItem({ id: "tasks-2", label: "Second", onClick: () => {} });
@@ -1285,4 +1286,182 @@ describe("EdgeEverPluginHost revocation enforcement", () => {
     expect(host.hasInlineFieldAction("due")).toBe(false);
     await host.dispose();
   });
+
+  test("validates and delegates ui.openNotebook and ui.openTag navigation", async () => {
+    const host = new EdgeEverPluginHost({
+      repository: {
+        listNotebooks: async () => ({ notebooks: [{ id: "nb-ops", name: "Ops" }] }),
+      },
+      scope: "test-navigation-scope",
+    });
+    const navigatedNotebooks = [];
+    const navigatedTags = [];
+    host.setNavigationAdapter({
+      openNote: () => {},
+      openNotebook: (id) => navigatedNotebooks.push(id),
+      openTag: (tag) => navigatedTags.push(tag),
+    });
+
+    const disposers = [];
+    const context = host.createContext({
+      type: "plugin",
+      id: "org.edgeever.nav-test",
+      name: "Nav Test",
+      version: "1.0.0",
+      apiVersion: "2",
+      settingsUi: "host",
+      entry: "./main.js",
+      permissions: ["ui:navigation"],
+    }, disposers);
+
+    await context.ui.openNotebook("nb-ops");
+    await context.ui.openTag("#待整理");
+    expect(navigatedNotebooks).toEqual(["nb-ops"]);
+    expect(navigatedTags).toEqual(["待整理"]);
+    await expect(context.ui.openNotebook("missing-nb")).rejects.toThrow("Notebook not found");
+    await expect(context.ui.openTag("   ")).rejects.toThrow("Tag name is invalid");
+    await host.dispose();
+  });
+
+  test("preserves workspace presentation on panels and delegates host.openPanel", async () => {
+    const host = new EdgeEverPluginHost({
+      repository: {},
+      scope: "test-workspace-panel-scope",
+    });
+    const opened = [];
+    host.setPanelAdapter({
+      openPanel(pluginId, panelId, options) {
+        opened.push({ pluginId, panelId, options });
+      },
+    });
+    const disposers = [];
+    const context = host.createContext({
+      type: "plugin",
+      id: "org.edgeever.ops-portal",
+      name: "Ops Portal",
+      version: "1.0.0",
+      apiVersion: "2",
+      settingsUi: "host",
+      entry: "./main.js",
+      permissions: ["ui:navigation", "ui:panels"],
+    }, disposers);
+
+    const sidebarItem = context.ui.sidebar.registerItem({
+      id: "dashboard",
+      label: "Dashboard",
+      icon: "layout-grid",
+      active: true,
+      onClick: () => context.ui.panels.open("ops-portal"),
+    });
+    expect(host.getSnapshot().sidebarItems).toEqual([{
+      pluginId: "org.edgeever.ops-portal",
+      id: "dashboard",
+      label: "Dashboard",
+      icon: "layout-grid",
+      badge: null,
+      badgeTone: "default",
+      active: true,
+    }]);
+
+    context.ui.panels.register({
+      id: "ops-portal",
+      title: "Ops Portal",
+      purpose: "dashboard",
+      presentation: "workspace",
+      mount() {},
+    });
+    expect(host.getSnapshot().panels).toEqual([{
+      pluginId: "org.edgeever.ops-portal",
+      id: "ops-portal",
+      title: "Ops Portal",
+      purpose: "dashboard",
+      presentation: "workspace",
+    }]);
+
+    await host.runSidebarItem("org.edgeever.ops-portal", "dashboard");
+    await host.openPanel("org.edgeever.ops-portal", "ops-portal", { state: { tab: "wan" } });
+    expect(opened).toEqual([
+      { pluginId: "org.edgeever.ops-portal", panelId: "ops-portal", options: { state: null } },
+      { pluginId: "org.edgeever.ops-portal", panelId: "ops-portal", options: { state: { tab: "wan" } } },
+    ]);
+
+    sidebarItem.update({ active: false });
+    expect(host.getSnapshot().sidebarItems[0]?.active).toBe(false);
+    await host.dispose();
+  });
+});
+
+test("workspace views share sidebar limits and navigation subscriptions stop on disposal", () => {
+  const host = new EdgeEverPluginHost({ scope: "workspace-views", repository: {} });
+  const disposers = [];
+  const create = (id, permissions) => host.createContext({ id, permissions }, disposers);
+  const view = { id: "tree", label: "Tree", memoList: "inline" };
+  const permissions = ["ui:navigation", "ui:panels", "notes:read"];
+  const a = create("org.example.first", permissions);
+  const b = create("org.example.second", permissions);
+  expect(() => a.ui.sidebar.registerView({ ...view, placement: "outside" })).toThrow();
+  expect(() => a.ui.sidebar.registerView({ ...view, memoList: "default" })).toThrow();
+  const handle = a.ui.sidebar.registerView(view);
+  b.ui.sidebar.registerView(view);
+  a.ui.sidebar.registerItem({ id: "action", label: "Action", onClick() {} });
+  expect(() => a.ui.sidebar.registerView({ ...view, id: "other" })).toThrow(/at most 2/);
+  expect(host.getSnapshot().sidebarItems).toHaveLength(3);
+  handle.dispose();
+  expect(host.getSnapshot().sidebarItems).toHaveLength(2);
+  const events = [];
+  a.events.on("workspace.navigation-changed", payload => events.push(payload));
+  const navigation = { noteId: "1", notebookId: "2", editorActive: true };
+  host.updateNavigation(navigation);
+  host.updateNavigation({ ...navigation });
+  expect(a.ui.getNavigation()).toEqual(navigation);
+  for (const dispose of disposers.reverse()) dispose();
+  host.updateNavigation({ ...navigation, noteId: "3" });
+  expect(events).toEqual([navigation]);
+  expect(host.getSnapshot().sidebarItems).toHaveLength(0);
+});
+
+test("notebook providers validate callbacks, refresh in place and cannot refresh a successor", () => {
+  const host = new EdgeEverPluginHost({ scope: "notebook-tree", repository: {} });
+  const disposers = [];
+  const context = host.createContext({ id: "org.example.tree", permissions: [
+    "metadata:read", "notes:read", "ui:navigation", "ui:panels",
+  ] }, disposers);
+  const { registerTree, registerView } = context.ui.sidebar;
+  const provider = { id: "children", label: "Children", getChildren: () => [] };
+  expect(() => registerTree({ ...provider, replaceMemoList: true })).toThrow();
+  expect(() => registerTree({ ...provider, getChildren: null })).toThrow();
+  expect(() => registerTree({ ...provider, mapNote: "invalid" })).toThrow();
+  expect(() => registerView({ ...provider, tree: provider, mount() {} })).toThrow();
+  const first = registerTree(provider);
+  const current = () => host.getSnapshot().sidebarItems[0].view.tree;
+  const before = current();
+  first.refresh();
+  expect(current()).not.toBe(before);
+  expect(current().getChildren).toBe(provider.getChildren);
+  expect(() => registerTree(provider)).toThrow(/already exists/);
+  first.dispose();
+  registerTree({ ...provider, mapNote: note => ({ id: note.id, label: "Note", onClick() {} }), replaceMemoList: true });
+  const after = current();
+  first.refresh();
+  expect(current()).toBe(after);
+  for (const dispose of disposers.reverse()) dispose();
+  expect(host.getSnapshot().sidebarItems).toHaveLength(0);
+});
+
+test("settings migrations copy compatible public keys once and leave credentials isolated", async () => {
+  const host = new EdgeEverPluginHost({ scope: "settings-migrations", repository: {} });
+  const base = { type: "plugin", id: "org.test.migrate", name: "Migration", version: "1.0.0",
+    apiVersion: "2", settingsUi: "host", entry: "./main.js" };
+  const url = "https://example.com/manifest.json";
+  const original = { type: "boolean", key: "original", label: "Original", default: false };
+  host.installManifest({ ...base, settings: { fields: [original] } }, url);
+  await host.setSettingValue(base.id, "original", true);
+  const updated = { ...base, version: "2.0.0", settings: { version: 2, fields: [
+    { ...original, key: "renamed", previousKey: "original" },
+  ] } };
+  host.installManifest(updated, url);
+  expect(await host.getSettingValue(base.id, "renamed")).toBe(true);
+  await host.removeSettingValue(base.id, "renamed");
+  host.installManifest(updated, url);
+  expect(await host.getSettingValue(base.id, "renamed")).toBe(false);
 });

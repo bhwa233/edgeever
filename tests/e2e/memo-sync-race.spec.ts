@@ -324,7 +324,7 @@ test("preserves a mind-map draft when an earlier autosave is acknowledged", asyn
     await nodeInput.press("Escape");
     await expect(canvas).toContainText("remote-after-cancel");
 
-    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 50));
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1_000));
     // Returning tags to their saved values leaves the existing tagsDirty flag
     // set. It must not mask an outline confirmation being canceled.
     await page.getByRole("button", { name: "选择笔记标签", exact: true }).click();
@@ -453,7 +453,7 @@ test("keeps a new mind-map editor and its draft when its temporary id is remappe
 
   try {
     await page.goto("/");
-    await page.locator("#edgeever-notebook-sidebar").getByRole("button", { name: "新建笔记", exact: true }).click();
+    await page.getByRole("button", { name: "选择笔记类型", exact: true }).click();
     await page.getByRole("menuitem", { name: "思维导图", exact: true }).click();
     memoId = await createdId;
     const canvas = page.locator('[data-diagram-kind="mind-map"]');

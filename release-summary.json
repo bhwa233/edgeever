@@ -1,55 +1,67 @@
 {
-  "version": "2.57.0",
+  "version": "2.69.0",
   "changes": {
     "en-US": [
-      "Added image attachments to mind-map nodes on Web and desktop (supporting text-and-image or image-only nodes) with public share rendering, memo duplication, and PNG/SVG export.",
-      "Added embedded video playback on Web and desktop when pasting Bilibili (including b23.tv short links), YouTube, or direct .mp4/.webm video URLs, with options to open externally or revert to a plain link.",
-      "Converted pasted Excel and WPS spreadsheet selections into editable or Markdown tables in rich-text and source editors instead of uploading clipboard snapshot images.",
-      "Added memo resource reading (read_resource) and scoped temporary download links (create_resource_download_url) for MCP and AI companion tools so agents can inspect images and text attachments or fetch large files securely (includes a new database migration; back up before upgrading).",
-      "Added left-edge swipe-back navigation in iOS note detail views and expanded the iOS client to all 9 UI languages.",
-      "Added Android clipping support for WeChat multi-image picture posts, extracting captions and images in order while automatically rehosting WeChat CDN images as note attachments.",
-      "Improved Android login error diagnostics to distinguish DNS failures, connection refused, TLS certificate errors, connection resets, timeouts, and cleartext HTTP blocks.",
-      "Fixed keyboard ArrowUp scrolling in the Web and desktop \"/\" command menu and \"@\" note-link picker so a stationary mouse pointer no longer pulls selection back to the bottom.",
-      "Added desktop support for the new Antigravity CLI release format from the official ACP registry across macOS, Linux, and Windows, fixing managed adapter installation and updates. Thanks to @renduoduo0725 (#1088)."
+      "Add sidebar customization on Web and Desktop to reorder or toggle navigation entries and quick tools, with one-click reset to defaults. Thanks to @bhwa233 (#1171).",
+      "Extend structured table quick search (Ctrl/Cmd + F) in the current view with continuous pinyin matching, hidden-column and attachment-name search, and match highlighting. Thanks to @bhwa233 (#1131).",
+      "Add in-editor audio recording on Android to record and upload voice attachments directly inside notes.",
+      "Remember and prefill the last logged-in instance URL on the Android login screen after sign-out or session expiry.",
+      "Fix Android WeChat article clipping getting stuck on Creating with an unresponsive back button when rehosting multiple images.",
+      "Fix iOS Dark Mode contrast for the Done button, vector toolbar icon rendering, and the image source picker sheet layout.",
+      "Replace the built-in Workbench sidebar entry with a new workspace panel presentation in the plugin API for custom dashboards and full-width workspace views, resolving the unresponsive Workbench entry.",
+      "Allow themes to customize the color of the New Memo button via the theme API.",
+      "Skip files with invalid frontmatter during Markdown/Obsidian import and report them in the summary instead of aborting the entire import.",
+      "Fix HTTP 500 errors when creating or importing a notebook named inbox due to a reserved slug collision.",
+      "Expose open_table_row_memo and return rowMemoId from get_table_records in MCP and the built-in AI assistant for direct table row note access.",
+      "Improve note attachment reading guidance for the built-in AI assistant and ACP agents, and honor forwarded HTTPS protocols when generating resource transfer URLs behind reverse proxies.",
+      "Fix HTTP 500 errors during resumable multipart uploads on the S3 storage backend under self-hosted Bun runtimes.",
+      "Allow template creation requests from sync clients to pass a null description instead of failing with HTTP 400. Thanks to @he-can (#1183)."
     ],
     "zh-CN": [
-      "Web 与桌面端的思维导图节点支持附带图片（支持图文混排或纯图片节点），并同步支持公开分享渲染、导图复制及 PNG/SVG 离线导出。",
-      "Web 与桌面端笔记编辑器支持粘贴 B 站（含 b23.tv 短链）、YouTube 及直链视频（.mp4 / .webm）并转为内嵌播放器直接播放，同时保留外部打开与还原普通链接入口。",
-      "优化富文本与 Markdown 源码编辑器粘贴体验，从 Excel 或 WPS 复制单元格粘贴时自动转换为可编辑表格或 Markdown 表格，不再误传为图片快照。",
-      "MCP 与 AI 伴读工具新增笔记附件读取（read_resource）与临时下载链接（create_resource_download_url）能力，支持直接读取图片与文本附件或生成带权限校验的限时下载链接（包含新数据库迁移，升级前建议先备份）。",
-      "iOS 客户端新增笔记详情页左边缘右滑返回手势，并将界面语言完整扩展至全部 9 种语言（简体中文、繁體中文、English、日本語、Polski、Русский、Español、Deutsch、Français）。",
-      "Android 端剪藏支持微信公众号「多图贴图消息（小绿书）」，可按顺序提取全部图片与配文并自动下载转存微信图片为笔记附件。",
-      "改进 Android 端登录错误诊断，细化区分域名解析失败、连接拒绝、TLS 证书错误、连接重置、超时与明文 HTTP 拦截等常见网络异常提示。",
-      "修复 Web 与桌面端编辑器中「/」命令菜单与「@」笔记引用列表使用方向键上翻滚动时，静止鼠标指针导致选中项跳回底部的问题。",
-      "修复桌面端托管 Antigravity ACP 适配器对官方 ACP Registry 新版 CLI 分发格式的支持，兼容 macOS/Linux 压缩包与 Windows 可执行文件安装及自动更新。感谢 @renduoduo0725（#1088）。"
+      "Web 与桌面端支持自定义侧边栏导航入口和快捷工具栏的显示顺序与显隐，并支持随时恢复默认配置。感谢 @bhwa233（#1171）。",
+      "多维表格支持当前视图内快捷搜索（Ctrl/Cmd + F），支持连续拼音与首字母匹配、隐藏列与附件名检索及结果高亮。感谢 @bhwa233（#1131）。",
+      "Android 端笔记编辑器新增内置录音功能，支持直接录制音频并上传为笔记附件。",
+      "Android 端登录页自动记住并预填上次登录的实例地址，退出登录或会话失效后无需重复输入。",
+      "修复 Android 端剪藏含多张图片的微信公众号文章时持续停留在「正在创建」且返回键无响应的问题。",
+      "修复 iOS 端深色模式下的完成按钮对比度、顶部工具栏矢量图标渲染以及插入图片操作弹窗的显示问题。",
+      "移除内置「工作台」入口，改为在插件面板 API 中新增 workspace 工作区面板呈现模式，方便通过插件定制仪表盘与工作区页面，并同步解决原工作台入口点击无响应问题。",
+      "主题 API 支持自定义左上角「新建笔记」按钮的颜色，满足个性化主题配色需求。",
+      "Markdown / Obsidian 导入遇到 Frontmatter 无法解析的文件时改为跳过并汇总提示，不再中断整批导入。",
+      "修复创建或导入名为 inbox 的笔记本时因 slug 冲突返回 HTTP 500 的问题。",
+      "MCP 与内置 AI 助手新增 open_table_row_memo 工具，并在 get_table_records 结果中返回 rowMemoId，支持直接访问与编辑多维表格行笔记。",
+      "完善内置 AI 助手与 ACP Agent 读取笔记附件的指引与传输链接生成，并修复反向代理 HTTPS 环境下附件下载链接未沿用转发协议的问题。",
+      "修复自托管 Bun 环境下启用 S3 对象存储时，分片上传接口因传入 Web ReadableStream 返回 HTTP 500 的问题。",
+      "修复同步客户端创建未填写描述的笔记模板时，服务端因拒绝 null 描述字段返回 HTTP 400 的问题。感谢 @he-can（#1183）。"
     ],
     "ja": [
-      "Web・デスクトップ版のマインドマップノードに画像を添付できるようになり（テキスト併用・画像のみ対応）、公開共有表示、複製、PNG/SVG書き出しに対応しました。",
-      "Web・デスクトップ版エディタでBilibili（b23.tv短縮URL対応）、YouTube、直リンク動画（.mp4 / .webm）の埋め込み再生に対応し、外部ブラウザで開く・通常リンクに戻す操作も用意しました。",
-      "ExcelやWPSからコピーしたセルを貼り付ける際、画像スナップショットとしてアップロードせず、編集可能な表やMarkdownテーブルへ自動変換するようにしました。",
-      "MCPおよびAIコンパニオンでノート添付ファイルの読み取り（read_resource）と期限付きダウンロードURL生成（create_resource_download_url）に対応しました（新しいデータベースマイグレーションが含まれるため、アップグレード前のバックアップを推奨します）。",
-      "iOSアプリでノート詳細画面の左端スワイプ戻るに対応し、UI言語を全9言語へ拡張しました。",
-      "Android版のWebクリップでWeChat複数画像投稿に対応し、画像とキャプションを順に抽出して画像をノート添付ファイルとして自動保存するようにしました。",
-      "Android版のログインエラー分類を改善し、DNS解決失敗、接続拒否、TLS証明書エラー、接続リセット、タイムアウト、平文HTTPブロックを分かりやすく案内するようにしました。",
-      "Web・デスクトップ版エディタの「/」コマンドメニューや「@」ノート参照一覧で上矢印キーによるスクロール時、静止したカーソルに選択が引き戻される不具合を修正しました。",
-      "デスクトップ版の管理対象Antigravity ACPアダプタが公式ACPレジストリの新しいCLI配布形式（macOS・Linux・Windows）に対応し、インストールと自動更新の失敗を修正しました（@renduoduo0725、#1088）。"
+      "Webおよびデスクトップ版で、サイドバーのナビゲーション項目とクイックツールの並び替え・表示切替およびデフォルト復元に対応しました。@bhwa233 さんありがとうございます（#1171）。",
+      "多次元テーブルの現在ビュー内クイック検索（Ctrl/Cmd + F）を拡張し、ピンイン連続一致、非表示列・添付ファイル名検索、および一致箇所のハイライトに対応しました。@bhwa233 さんありがとうございます（#1131）。",
+      "Android版のノートエディターに録音機能を追加し、音声を直接録音して添付ファイルとしてアップロードできるようになりました。",
+      "Android版のログイン画面で前回ログインしたインスタンスURLを記憶・自動入力し、サインアウトやセッション切れ後の再入力を省けるようにしました。",
+      "Android版で複数画像を含む記事をクリップした際、「作成中」のまま進まず戻るボタンが反応しなくなる不具合を修正しました。",
+      "iOS版のダークモードにおける「完了」ボタンのコントラスト、ツールバーのベクターアイコン表示、および画像選択シートのレイアウト不具合を修正しました。",
+      "組み込みのワークベンチ項目を廃止し、プラグインAPIにworkspaceパネル表示モードを追加してカスタムダッシュボードを構築できるようにしました。あわせて従来のワークベンチ項目が反応しない問題を解消しました。",
+      "テーマAPIで「新規ノート」ボタンの色をカスタマイズできるようになりました。",
+      "Markdown / Obsidianのインポート時にFrontmatterの解析に失敗したファイルをスキップして結果に一覧表示し、全体のインポートを中断しないようにしました。",
+      "inboxという名前のノートブックを作成またはインポートする際にスラッグ競合でHTTP 500エラーになる不具合を修正しました。",
+      "MCPおよび内蔵AIアシスタントにopen_table_row_memoを追加し、get_table_recordsでrowMemoIdを返すようにしてテーブル行ノートへ直接アクセスできるようにしました。",
+      "内蔵AIアシスタントおよびACPエージェントによるノート添付ファイル読み取りの案内を改善し、リバースプロキシ配下でHTTPS転送プロトコルが添付ダウンロードURLに正しく反映されるように修正しました。",
+      "セルフホストのBun環境でS3ストレージバックエンド使用時に、マルチパートアップロードがHTTP 500エラーになる不具合を修正しました。",
+      "同期クライアントから説明がnullのテンプレートを作成した際にHTTP 400エラーになる不具合を修正しました。@he-can さんありがとうございます（#1183）。"
     ]
   },
   "appStoreChanges": {
     "en-US": [
-      "Added left-edge swipe-back navigation in note detail views and expanded the iOS app to all 9 UI languages.",
-      "Added MCP and AI companion support for reading note images and text attachments and generating scoped temporary download links.",
-      "Added mind-map node image attachments, embedded Bilibili/YouTube/direct video playback, and spreadsheet table paste conversion on Web and macOS."
+      "Fix Dark Mode contrast for the Done button, vector toolbar icon rendering, and the image source picker sheet layout.",
+      "Improve sync and server compatibility, including template sync and attachment transfer reliability."
     ],
     "zh-CN": [
-      "笔记详情页新增左边缘右滑返回手势，并将界面语言完整扩展至全部 9 种语言（简体中文、繁體中文、English、日本語、Polski、Русский、Español、Deutsch、Français）。",
-      "MCP 与 AI 伴读工具新增笔记图片与文本附件读取以及限时下载链接能力。",
-      "Web 与 macOS 端新增思维导图节点插图、B 站/YouTube/直链视频内嵌播放，以及表格复制自动转换为可编辑表格。"
+      "修复深色模式下的完成按钮对比度、顶部工具栏矢量图标渲染以及插入图片操作弹窗的显示问题。",
+      "提升同步与服务端兼容性，修复模板同步与附件传输场景下的请求失败问题。"
     ],
     "ja": [
-      "ノート詳細画面で左端からのスワイプ戻るに対応し、UI言語を全9言語へ拡張しました。",
-      "MCPおよびAIコンパニオンでノート添付画像・テキストの読み取りと期限付きダウンロードURL生成に対応しました。",
-      "WebおよびmacOS版でマインドマップノードの画像添付、Bilibili・YouTube・直リンク動画の埋め込み再生、表データの自動テーブル変換に対応しました。"
+      "ダークモードにおける「完了」ボタンのコントラスト、ツールバーのベクターアイコン表示、および画像選択シートのレイアウト不具合を修正しました。",
+      "同期およびサーバー互換性を改善し、テンプレート同期や添付ファイル転送時のエラーを修正しました。"
     ]
   }
 }

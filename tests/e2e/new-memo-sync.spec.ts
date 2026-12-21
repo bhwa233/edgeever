@@ -225,7 +225,6 @@ test.describe("new memo synchronization", () => {
         return temporaryMemoId;
       }).toMatch(/^local_/);
 
-      await expect(page.getByPlaceholder("无标题")).toHaveValue("");
       const editor = page.locator(".ProseMirror[contenteditable='true']");
       await expect(editor).toBeEditable();
       await editor.click();

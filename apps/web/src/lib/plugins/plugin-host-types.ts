@@ -2,7 +2,7 @@ import type {
   EdgeEverPlugin,
   ExtensionManifest,
   PluginContext,
-  PluginSidebarView,
+  PluginDockSidebarView,
   PluginNotebookTree,
   PluginEditorActionIcon,
   PluginEditorActionScope,
@@ -20,6 +20,7 @@ import type {
   PluginScheduleInput,
   PluginSidebarBadgeTone,
   PluginSidebarIcon,
+  PluginSidebarViewLayout,
   PluginThemeState,
 } from "@edgeever/plugin-api";
 import type { EdgeEverRepository } from "@/lib/repository";
@@ -27,11 +28,25 @@ import type { PluginSecretStorage } from "@/lib/plugins/plugin-secret-store";
 import type { PluginPackageStorage } from "@/lib/plugins/plugin-package-store";
 import type { CommunityRegistryStorage } from "@/lib/plugins/community-registry-store";
 import type { PluginCatalogAdapter } from "@/lib/plugins/plugin-catalog-sync";
+import type { PluginAgentSessionsAdapter } from "./plugin-agent-sessions-adapter";
 import type { PluginWindowMaterialAdapter } from "./plugin-window-material-adapter";
+import type { PluginLogEntry, PluginLogErrorDetail, PluginLogSource, PluginLogStorage } from "./plugin-log-store";
+import type { ActivePluginProgress, PluginProgressStatus } from "./plugin-progress";
+
+export type { ActivePluginProgress, PluginLogEntry, PluginLogErrorDetail, PluginLogSource, PluginLogStorage, PluginProgressStatus };
+
+export interface RunningPluginCommand {
+  pluginId: string;
+  commandId: string;
+  title: string;
+  startedAt: string;
+}
 
 export interface InstalledExtension {
   manifestUrl: string;
   manifest: ExtensionManifest;
+  /** Schema revision of the host parser that normalized `manifest`. */
+  manifestSchemaVersion?: number;
   enabled: boolean;
   installedAt: string;
   catalogUpdatedAt: string;
@@ -69,7 +84,7 @@ export interface RegisteredPluginEmbed {
 }
 
 export interface RegisteredPluginSidebarItem {
-  view?: PluginSidebarView & { tree?: PluginNotebookTree };
+  view?: PluginDockSidebarView & { tree?: PluginNotebookTree };
   pluginId: string;
   id: string;
   label: string;
@@ -77,6 +92,19 @@ export interface RegisteredPluginSidebarItem {
   badge: number | null;
   badgeTone: PluginSidebarBadgeTone;
   active: boolean;
+}
+
+export interface RegisteredPluginSidebarView {
+  pluginId: string;
+  id: string;
+  title: string;
+  icon: PluginSidebarIcon;
+  layout: PluginSidebarViewLayout;
+}
+
+export interface PluginSidebarViewAdapter {
+  openSidebarView(pluginId: string, viewId: string): void | Promise<void>;
+  closeSidebarView(): void | Promise<void>;
 }
 
 export interface RegisteredPluginEditorAction {
@@ -134,9 +162,12 @@ export interface PluginHostSnapshot {
   catalogErrors: { extensionId: string | null; message: string }[];
   extensions: InstalledExtension[];
   commands: RegisteredPluginCommand[];
+  runningCommands: RunningPluginCommand[];
+  activeProgress: ActivePluginProgress[];
   panels: RegisteredPluginPanel[];
   embeds: RegisteredPluginEmbed[];
   sidebarItems: RegisteredPluginSidebarItem[];
+  sidebarViews: RegisteredPluginSidebarView[];
   editorActions: RegisteredPluginEditorAction[];
   inlineFieldActionKeys: string[];
   activeThemeId: string | null;
@@ -157,10 +188,13 @@ export interface PluginHostOptions {
   onNotice?: (message: string) => void;
   secretStorage?: PluginSecretStorage;
   packageStorage?: PluginPackageStorage;
+  logStorage?: PluginLogStorage;
+  progressImplicitDelayMs?: number;
   communityRegistryStorage?: CommunityRegistryStorage;
   scheduleAdapter?: PluginScheduleAdapter;
   catalogAdapter?: PluginCatalogAdapter;
   windowMaterialAdapter?: PluginWindowMaterialAdapter;
+  agentSessionsAdapter?: PluginAgentSessionsAdapter;
 }
 
 export interface ActivePlugin {

@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   AuthUser,
+  CloudInstanceInfo,
   ResolvedNoteProse,
   StartupNotebookPreference,
 } from "@edgeever/shared";
@@ -93,6 +94,8 @@ type WorkspaceRightPaneProps = {
   localDataScope: string;
   authRequired: boolean;
   demoMode: boolean;
+  allowExternalObjectStorage?: boolean;
+  cloud?: CloudInstanceInfo | null;
   user: AuthUser | null;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -128,6 +131,7 @@ type WorkspaceRightPaneProps = {
   clearPendingCreatedMemo: () => void;
   onMobileDefaultEditConsumed: () => void;
   onRegisterPendingEditorSave: (save: (() => Promise<boolean>) | null) => void;
+  onEditorMemoNotebookChanged: (memo: { id: string; notebookId: string }) => void;
 };
 
 export const WorkspaceRightPane = ({
@@ -158,6 +162,8 @@ export const WorkspaceRightPane = ({
   localDataScope,
   authRequired,
   demoMode,
+  allowExternalObjectStorage = true,
+  cloud = null,
   user,
   isLoggingOut,
   onLogout,
@@ -193,6 +199,7 @@ export const WorkspaceRightPane = ({
   clearPendingCreatedMemo,
   onMobileDefaultEditConsumed,
   onRegisterPendingEditorSave,
+  onEditorMemoNotebookChanged,
 }: WorkspaceRightPaneProps) => {
   const { t } = useTranslation();
   const showPath = runtime.isDesktop && !desktopFocusModeActive && prefs.inlineList
@@ -329,6 +336,8 @@ export const WorkspaceRightPane = ({
                 isLoggingOut={isLoggingOut}
                 authRequired={authRequired}
                 demoMode={demoMode}
+                allowExternalObjectStorage={allowExternalObjectStorage}
+                cloud={cloud}
                 isOwner={authRequired && user?.role === "owner"}
                 user={user}
                 noteImport={runtime.noteImport}
@@ -504,6 +513,7 @@ export const WorkspaceRightPane = ({
                 onDuplicateMemo={selectionActions.handleDuplicateMemo}
                 onOpenMemoInNewWindow={noteWindows.handleOpenMemoInNewWindow}
                 onRegisterPendingEditorSave={onRegisterPendingEditorSave}
+                onEditorMemoNotebookChanged={onEditorMemoNotebookChanged}
               />
             )}
           </m.div>

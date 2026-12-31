@@ -68,6 +68,9 @@ describe("instance policy hooks (P0/P1)", () => {
       EDGE_EVER_CLOUD_TRIAL: "true",
       EDGE_EVER_CLOUD_TRIAL_ENDS_AT: "2027-01-21T00:00:00.000Z",
       EDGE_EVER_CLOUD_BILLING_URL: "https://app.edgeever.app/_cloud/billing",
+      EDGE_EVER_CLOUD_PROMO_DISCOUNT_PERCENT: "25",
+      EDGE_EVER_CLOUD_PROMO_CAMPAIGN: "new_year_early_bird",
+      EDGE_EVER_CLOUD_PROMO_ENDS_AT: "2099-01-15T15:59:59.000Z",
     });
     try {
       const healthRes = await fetchEdgeEverApp(new Request("https://app.edgeever.app/api/health"), env, ctx);
@@ -110,7 +113,54 @@ describe("instance policy hooks (P0/P1)", () => {
         isTrial: true,
         trialEndsAt: "2027-01-21T00:00:00.000Z",
         billingUrl: "https://app.edgeever.app/_cloud/billing",
+        promo: {
+          campaign: "new_year_early_bird",
+          discountPercent: 25,
+          endsAt: "2099-01-15T15:59:59.000Z",
+        },
       });
+
+      // Expired promos are omitted from session.cloud
+      env.EDGE_EVER_CLOUD_PROMO_ENDS_AT = "2020-01-01T00:00:00.000Z";
+      const expiredPromoRes = await fetchEdgeEverApp(
+        new Request("https://app.edgeever.app/api/v1/auth/session", {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+        env,
+        ctx,
+      );
+      expect(expiredPromoRes.status).toBe(200);
+      expect((await expiredPromoRes.json()).cloud.promo).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reports healthy without RESOURCES when external S3 storage is active", async () => {
+    const { env, ctx, sqlite, cleanup } = createTestEnv();
+    try {
+      // 无 R2 绑定的部署（如 Backblaze B2）：resources 缺失但 S3 配置启用。
+      env.storage = { ...env.storage, resources: undefined };
+      sqlite.exec("UPDATE object_storage_configs SET is_active = 0");
+      sqlite.query(
+        `INSERT INTO object_storage_configs (
+           id, provider, display_name, endpoint, region, bucket, access_key_id,
+           secret_access_key_encrypted, force_path_style, object_prefix, is_active
+         ) VALUES ('instance-s3', 's3', 'Backblaze B2', 'https://s3.us-west-004.backblazeb2.com',
+           'us-west-004', 'edgeeveren', 'FAKE-access-key-id', 'encrypted', 1, '', 1)`,
+      ).run();
+
+      const res = await fetchEdgeEverApp(new Request("https://note.example.test/api/health"), env, ctx);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.ok).toBe(true);
+      expect(body.objectStorageProvider).toBe("s3");
+
+      // S3 未启用且无 RESOURCES 时仍应 503。
+      sqlite.exec("UPDATE object_storage_configs SET is_active = 0");
+      const notReadyRes = await fetchEdgeEverApp(new Request("https://note.example.test/api/health"), env, ctx);
+      expect(notReadyRes.status).toBe(503);
+      expect((await notReadyRes.json()).error.code).toBe("object_storage_not_ready");
     } finally {
       cleanup();
     }

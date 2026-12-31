@@ -319,13 +319,20 @@ describe("desktop instance setup", () => {
     expect(storage.get(DESKTOP_API_BASE_URL_STORAGE_KEY)).toBe("https://notes.example.com");
   });
 
-  test("maps the App Review demo alias to the public instance", async () => {
+  test("treats demo as a normal hostname without the retired App Review alias", async () => {
     calls.length = 0;
     const saving = saveDesktopApiBaseUrl("demo");
     await Promise.resolve();
-    expect(calls).toEqual([["bridge:start", "https://demo.edgeever.org"]]);
+    expect(calls).toEqual([["bridge:start", "https://demo"]]);
     completeSave();
-    await expect(saving).resolves.toBe("https://demo.edgeever.org");
+    await expect(saving).resolves.toBe("https://demo");
+    expect(calls).toEqual([
+      ["bridge:start", "https://demo"],
+      ["bridge:complete", "https://demo"],
+      ["storage", "https://demo"],
+    ]);
+    expect(storage.get(DESKTOP_API_BASE_URL_STORAGE_KEY)).toBe("https://demo");
+    expect(getConfiguredDesktopApiBaseUrl()).toBe("https://demo");
   });
 
   test("prefixes https when the instance host has no protocol", async () => {
@@ -944,5 +951,46 @@ describe("desktop workspace during a server outage", () => {
     const appSource = readFileSync(new URL("../app/App.tsx", import.meta.url), "utf8");
     expect(appSource).toContain("initialData: getInitialDesktopWorkspaceSession");
     expect(appSource).toContain("initialDataUpdatedAt: 0");
+  });
+
+  test("dispatches cloud-entitlement-changed when an API response returns a new X-EdgeEver-Cloud-Entitlement header", async () => {
+    await establishSession();
+    events.length = 0;
+
+    let entitlementHeader = "pro|1|2027-01-27T00:00:00.000Z|536870912|0|0|0";
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.endsWith("/api/v1/auth/session")) {
+        return new Response(JSON.stringify(session), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-EdgeEver-Cloud-Entitlement": entitlementHeader,
+          },
+        });
+      }
+      return new Response(JSON.stringify({ notebooks: [] }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "X-EdgeEver-Cloud-Entitlement": entitlementHeader,
+        },
+      });
+    };
+
+    await getWorkspaceSession();
+    expect(events).toEqual([]);
+
+    await api.listNotebooks();
+    expect(events).toEqual([]);
+
+    // Another device completes subscription payment -> next regular API response carries new entitlement
+    entitlementHeader = "pro|0||10737418240|0|1|1";
+    await api.listNotebooks();
+    expect(events).toEqual(["edgeever:cloud-entitlement-changed"]);
+
+    // Repeating with the upgraded header does not re-dispatch
+    await api.listNotebooks();
+    expect(events).toEqual(["edgeever:cloud-entitlement-changed"]);
   });
 });

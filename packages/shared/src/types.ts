@@ -62,6 +62,9 @@ export type MemoDetail = MemoSummary & {
   contentText: string;
   contentHash: string;
   sharedTableRevision?: number | null;
+  /** True when full records were omitted (`compactTable=1` / `tableRecords=1`) or truncated for a legacy cap. */
+  tableRecordCount?: number;
+  tableTruncated?: boolean;
   sourceMemoIds: string[];
   mergeSourceCount: number;
   mergedIntoMemoId: string | null;
@@ -169,6 +172,7 @@ export type Resource = {
   height: number | null;
   createdAt: string;
   updatedAt: string;
+  sourceModifiedAt?: string | null;
   url: string;
 };
 
@@ -382,6 +386,17 @@ export type InstanceUser = AuthUser & {
   createdAt: string;
 };
 
+export type CloudPromoCampaign = "new_year_early_bird" | "early_bird" | "seasonal";
+
+export type CloudPromoInfo = {
+  /** Optional campaign identifier used for localized promotion copy. */
+  campaign?: CloudPromoCampaign | string | null;
+  /** Whole-number discount percentage (1-90), e.g. 25 for 25% off. */
+  discountPercent: number;
+  /** Optional ISO-8601 timestamp when the promotion ends. */
+  endsAt?: string | null;
+};
+
 export type CloudInstanceInfo = {
   /** Display name of the managed cloud service (e.g. "EdgeEver Cloud"). */
   name: string;
@@ -393,6 +408,8 @@ export type CloudInstanceInfo = {
   trialEndsAt?: string | null;
   /** Optional billing / plan management URL (HTTPS URL or same-origin path). */
   billingUrl?: string | null;
+  /** Optional active public promotional campaign shown alongside billing entries. */
+  promo?: CloudPromoInfo | null;
 };
 
 export type AuthSession = {
@@ -403,6 +420,8 @@ export type AuthSession = {
   publicSharingEnabled?: boolean;
   readOnly?: boolean;
   allowExternalObjectStorage?: boolean;
+  storageQuotaBytes?: number | null;
+  storageUsedBytes?: number | null;
   user: AuthUser | null;
   sessionToken?: string;
   /** Signed in with a recovery code: only TOTP rebinding is allowed until done. */

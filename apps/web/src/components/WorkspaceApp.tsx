@@ -45,6 +45,7 @@ import { createLocalDataScope } from "@/lib/local-mirror";
 import { resolveMemoNotebookViewSync } from "@/lib/memo-notebook-view-sync";
 import { isBrowserOnline } from "@/lib/network-status";
 import { isRendererRecoveryRequired } from "@/lib/renderer-recovery";
+import { usePinnedTags } from "@/lib/pinned-tags";
 import { createRepository } from "@/lib/repository";
 import {
   readStartupNotebookState,
@@ -101,6 +102,7 @@ export const WorkspaceApp = ({
   demoMode,
   allowExternalObjectStorage = true,
   cloud = null,
+  cloudReadOnly = false,
   user,
   isLoggingOut,
   onLogout,
@@ -109,6 +111,7 @@ export const WorkspaceApp = ({
   demoMode: boolean;
   allowExternalObjectStorage?: boolean;
   cloud?: CloudInstanceInfo | null;
+  cloudReadOnly?: boolean;
   user: AuthUser | null;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -223,6 +226,7 @@ export const WorkspaceApp = ({
         : "home"
   );
   const prefs = useWorkspacePreferences(preferenceScope);
+  const tagPins = usePinnedTags(preferenceScope, localDataScope);
   const { unseen: deployedUpdateUnseen } = useDeployedUpdateNotice();
   const plugin = useWorkspacePluginHost({
     repository,
@@ -875,6 +879,7 @@ export const WorkspaceApp = ({
             <WorkspaceSidebarAndList
               runtime={runtime}
               prefs={prefs}
+              tagPins={tagPins}
               paneResize={paneResize}
               queries={queries}
               mutations={mutations}
@@ -888,6 +893,7 @@ export const WorkspaceApp = ({
               authRequired={authRequired}
               user={user}
               cloud={cloud}
+              cloudReadOnly={cloudReadOnly}
               demoMode={demoMode}
               isLoggingOut={isLoggingOut}
               onLogout={onLogout}
@@ -956,6 +962,7 @@ export const WorkspaceApp = ({
             ) : <WorkspaceRightPane
               runtime={runtime}
               prefs={prefs}
+              tagPins={tagPins}
               queries={queries}
               mutations={mutations}
               nav={nav}

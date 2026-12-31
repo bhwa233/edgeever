@@ -32,6 +32,10 @@ struct MemoDetailView: View {
     @State var conflictItem: OutboxItem?
     @State var outboxStatus: OutboxStatus?
     @State private var isSavingStructuredTable = false
+    @State private var remoteTableRecords: [StructuredTableRecord] = []
+    @State private var remoteTableRevision: Int?
+    @State private var remoteTableNextCursor: String?
+    @State private var isLoadingMoreRemoteTable = false
     @State var lastOutboxError: String?
     @State private var pinPulse = false
     @State var searchOpen = false
@@ -46,8 +50,10 @@ struct MemoDetailView: View {
     @State private var activeOutlinePos: Int? = nil
     @State private var collapsedOutlinePositions: Set<Int> = []
     @State private var showNoteIdCopied = false
+    @State private var showMarkdownCopied = false
     @State private var showAiAssistant = false
     @State private var showNotebookPicker = false
+    @State private var showTagPicker = false
     @State private var resourceTarget: ResourceTarget?
     @State private var videoPreviewTarget: ResourceTarget?
     @State private var imagePreview: (source: String, alt: String)?
@@ -280,6 +286,15 @@ struct MemoDetailView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showTagPicker) {
+            MemoTagPickerSheet(
+                selectedTags: memo?.tags ?? []
+            ) { tags in
+                guard let memo else { return }
+                Task { await updateMemoTags(memo, tags: tags) }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .fullScreenCover(isPresented: Binding(
             get: { imagePreview != nil },
             set: { if !$0 { imagePreview = nil } }
@@ -355,6 +370,10 @@ struct MemoDetailView: View {
                     exportMemoImage(memo, format: "jpeg")
                 }
                 .disabled(imageExporting || !bodyReady)
+                Button(env.preferences.t("复制 Markdown", en: "Copy Markdown", pl: "Kopiuj Markdown")) {
+                    UIPasteboard.general.string = memo.contentMarkdown
+                    showMarkdownCopied = true
+                }
                 Button(
                     isTemporaryMemoId(memo.id)
                         ? env.preferences.t("同步后可复制笔记 ID", en: "Copy note ID after sync", pl: "Identyfikator notatki można skopiować po synchronizacji")
@@ -377,6 +396,12 @@ struct MemoDetailView: View {
             Button(env.preferences.t("取消", en: "Cancel", pl: "Anuluj"), role: .cancel) {}
         } message: {
             Text(env.preferences.t("笔记将移入回收站。", en: "The note will move to trash.", pl: "Notatka zostanie przeniesiona do kosza."))
+        }
+        .alert(
+            env.preferences.t("已复制 Markdown", en: "Markdown copied", pl: "Skopiowano Markdown"),
+            isPresented: $showMarkdownCopied
+        ) {
+            Button(env.preferences.t("好", en: "OK", pl: "OK"), role: .cancel) {}
         }
         .alert(
             env.preferences.t("笔记 ID 已复制", en: "Note ID copied", pl: "Skopiowano identyfikator notatki"),
@@ -442,6 +467,7 @@ struct MemoDetailView: View {
             searchMatchCount = 0
             searchMatchIndex = 0
             showNotebookPicker = false
+            showTagPicker = false
             load()
             refreshSyncStatus()
         }
@@ -458,7 +484,7 @@ struct MemoDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(AppTheme.slate)
-                    .frame(width: 32, height: 32)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -467,30 +493,32 @@ struct MemoDetailView: View {
 
             if titleCollapsed && !searchOpen, let memo {
                 collapsedHeaderTitle(memo)
-                    .padding(.leading, 8)
+                    .padding(.leading, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Spacer(minLength: 8)
+                Spacer(minLength: 4)
             }
 
-            HStack(spacing: 2) {
-                Button {
-                    handleSyncStatusPress()
-                } label: {
-                    Text(syncLabel)
-                        .font(.system(size: 11, weight: syncStatus == .conflict || syncStatus == .error ? .bold : .medium))
-                        .foregroundStyle(syncStatus.foreground)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(syncStatus.background)
-                        .clipShape(Capsule())
-                        .lineLimit(1)
-                        .frame(maxWidth: 88)
+            HStack(spacing: 0) {
+                if !(titleCollapsed && syncStatus == .synced) {
+                    Button {
+                        handleSyncStatusPress()
+                    } label: {
+                        Text(syncLabel)
+                            .font(.system(size: 11, weight: syncStatus == .conflict || syncStatus == .error ? .bold : .medium))
+                            .foregroundStyle(syncStatus.foreground)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(syncStatus.background)
+                            .clipShape(Capsule())
+                            .lineLimit(1)
+                            .frame(maxWidth: 88)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!syncStatus.isInteractive || memo == nil)
+                    .accessibilityLabel(syncLabel)
+                    .accessibilityIdentifier(DetailMemoChrome.syncStatus)
                 }
-                .buttonStyle(.plain)
-                .disabled(!syncStatus.isInteractive || memo == nil)
-                .accessibilityLabel(syncLabel)
-                .accessibilityIdentifier(DetailMemoChrome.syncStatus)
 
                 if let memo, !memo.isDeleted {
                     headerIconButton(
@@ -540,7 +568,7 @@ struct MemoDetailView: View {
             }
             .accessibilityIdentifier(DetailMemoChrome.header)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 6)
         .frame(minHeight: 48)
         .background(AppTheme.card)
         .overlay(alignment: .bottom) {
@@ -559,7 +587,7 @@ struct MemoDetailView: View {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(AppTheme.slate)
-                .frame(width: 32, height: 32)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -603,22 +631,7 @@ struct MemoDetailView: View {
                     HStack(spacing: 8) {
                         notebookAffiliationControl(memo)
 
-                        HStack(spacing: 8) {
-                            Image(systemName: "tag")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(AppTheme.secondary)
-                            Text(
-                                memo.tags.isEmpty
-                                    ? env.preferences.t("添加标签，用逗号分隔", en: "Add tags, comma separated", pl: "Dodaj tagi, oddzielone przecinkami")
-                                    : memo.tags.joined(separator: ", ")
-                            )
-                            .font(.system(size: 12))
-                            .foregroundStyle(memo.tags.isEmpty ? AppTheme.muted : AppTheme.secondary)
-                            .lineLimit(1)
-                            .textSelection(.enabled)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier(DetailMemoChrome.tags)
+                        tagsAffiliationControl(memo)
                     }
                     .frame(minHeight: 32)
                     .padding(.top, 6)
@@ -661,7 +674,8 @@ struct MemoDetailView: View {
                         } label: {
                             Image(systemName: "chevron.up")
                                 .font(.system(size: 12, weight: .bold))
-                                .frame(width: 28, height: 28)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(searchMatchCount == 0)
@@ -673,7 +687,8 @@ struct MemoDetailView: View {
                         } label: {
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 12, weight: .bold))
-                                .frame(width: 28, height: 28)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(searchMatchCount == 0)
@@ -684,11 +699,15 @@ struct MemoDetailView: View {
                             Image(systemName: "xmark")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(AppTheme.title)
-                                .frame(width: 28, height: 28)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(env.preferences.t("关闭搜索", en: "Close search", pl: "Zamknij wyszukiwanie"))
                     }
-                    .padding(10)
+                    .padding(.leading, 10)
+                    .padding(.trailing, 2)
+                    .frame(minHeight: 44)
                     .background(AppTheme.background)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(
@@ -708,10 +727,49 @@ struct MemoDetailView: View {
 
             Group {
                 if isStructuredTable(memo), let tableDoc = StructuredTableDocument.parse(memo.contentMarkdown) {
+                    let isPagedLargeTable = memo.tableTruncated == true || (memo.tableRecordCount ?? 0) > 2000
+                    let activeTableDoc: StructuredTableDocument = {
+                        guard isPagedLargeTable else { return tableDoc }
+                        var next = tableDoc
+                        if !remoteTableRecords.isEmpty {
+                            next.records = remoteTableRecords
+                        }
+                        return next
+                    }()
+                    let totalRemote = memo.tableRecordCount ?? activeTableDoc.records.count
+                    let hasMoreRemote = isPagedLargeTable && (remoteTableNextCursor != nil || (remoteTableRecords.isEmpty && totalRemote > 0))
                     StructuredTableView(
-                        document: tableDoc,
+                        document: activeTableDoc,
                         readOnly: memo.isDeleted,
                         isSaving: isSavingStructuredTable,
+                        totalServerRecordCount: memo.tableRecordCount,
+                        hasMoreRemoteRecords: hasMoreRemote,
+                        isLoadingMoreRemote: isLoadingMoreRemoteTable,
+                        onLoadMoreRemote: !isPagedLargeTable ? nil : {
+                            guard !isLoadingMoreRemoteTable else { return }
+                            isLoadingMoreRemoteTable = true
+                            defer { isLoadingMoreRemoteTable = false }
+                            do {
+                                let page = try await env.session.client.queryTableRecords(
+                                    memoId: memo.id,
+                                    revision: remoteTableRevision,
+                                    cursor: remoteTableNextCursor
+                                )
+                                let incoming = page.records.map { StructuredTableRecord(id: $0.id, cells: $0.cells) }
+                                if remoteTableNextCursor == nil {
+                                    remoteTableRecords = incoming
+                                } else {
+                                    var seen = Set(remoteTableRecords.map(\.id))
+                                    for rec in incoming where seen.insert(rec.id).inserted {
+                                        remoteTableRecords.append(rec)
+                                    }
+                                }
+                                remoteTableRevision = page.revision
+                                remoteTableNextCursor = page.next
+                            } catch {
+                                self.error = error.localizedDescription
+                            }
+                        },
                         onCommitLocal: { nextDoc in
                             isSavingStructuredTable = true
                             defer { isSavingStructuredTable = false }
@@ -724,7 +782,26 @@ struct MemoDetailView: View {
                             isSavingStructuredTable = true
                             defer { isSavingStructuredTable = false }
                             do {
-                                self.memo = try await StructuredTablePersistence.saveViaServer(env: env, memo: memo, operations: ops)
+                                let updated = try await StructuredTablePersistence.saveViaServer(
+                                    env: env,
+                                    memo: memo,
+                                    operations: ops,
+                                    compactTable: isPagedLargeTable
+                                )
+                                self.memo = updated
+                                if updated.tableTruncated == true || (updated.tableRecordCount ?? 0) > 2000 {
+                                    remoteTableRevision = updated.sharedTableRevision
+                                    remoteTableNextCursor = nil
+                                    remoteTableRecords = []
+                                    let page = try await env.session.client.queryTableRecords(
+                                        memoId: updated.id,
+                                        revision: updated.sharedTableRevision,
+                                        cursor: nil
+                                    )
+                                    remoteTableRecords = page.records.map { StructuredTableRecord(id: $0.id, cells: $0.cells) }
+                                    remoteTableRevision = page.revision
+                                    remoteTableNextCursor = page.next
+                                }
                                 refreshSyncStatus()
                             } catch { self.error = error.localizedDescription }
                         }
@@ -837,6 +914,50 @@ struct MemoDetailView: View {
             .accessibilityLabel(env.preferences.t("所在笔记本", en: "Notebook", pl: "Notatnik"))
             .accessibilityHint(env.preferences.t("更改笔记所属笔记本", en: "Change the notebook for this note", pl: "Zmień notatnik tej notatki"))
             .accessibilityIdentifier(DetailMemoChrome.notebook)
+        }
+    }
+
+    @ViewBuilder
+    private func tagsAffiliationControl(_ memo: MemoDetail) -> some View {
+        if memo.isDeleted {
+            if !memo.tags.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "tag")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondary)
+                    Text(memo.tags.map { "#\($0)" }.joined(separator: ", "))
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.secondary)
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(DetailMemoChrome.tags)
+            }
+        } else {
+            Button {
+                showTagPicker = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "tag")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondary)
+                    Text(
+                        memo.tags.isEmpty
+                            ? env.preferences.t("添加标签", en: "Add tags", pl: "Dodaj tagi")
+                            : memo.tags.map { "#\($0)" }.joined(separator: ", ")
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(memo.tags.isEmpty ? AppTheme.muted : AppTheme.secondary)
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(env.preferences.t("笔记标签", en: "Tags", pl: "Tagi"))
+            .accessibilityHint(env.preferences.t("编辑笔记标签", en: "Edit tags for this note", pl: "Edytuj tagi tej notatki"))
+            .accessibilityIdentifier(DetailMemoChrome.tags)
         }
     }
 

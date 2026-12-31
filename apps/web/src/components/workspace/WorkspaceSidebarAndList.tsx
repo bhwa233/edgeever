@@ -37,6 +37,7 @@ import {
   type MemoView,
   type Pane,
 } from "@/lib/app-helpers";
+import type { usePinnedTags } from "@/lib/pinned-tags";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { cn } from "@/lib/utils";
 import { NotebookPane } from "@/lib/workspace-panes";
@@ -47,6 +48,7 @@ import { PaneLoadingFallback } from "./WorkspaceRightPane";
 type WorkspaceSidebarAndListProps = {
   runtime: ReturnType<typeof useWorkspaceRuntimeEffects>;
   prefs: ReturnType<typeof useWorkspacePreferences>;
+  tagPins: ReturnType<typeof usePinnedTags>;
   paneResize: ReturnType<typeof useWorkspacePaneResize>;
   queries: ReturnType<typeof useWorkspaceQueries>;
   mutations: ReturnType<typeof useWorkspaceMutations>;
@@ -60,6 +62,7 @@ type WorkspaceSidebarAndListProps = {
   authRequired: boolean;
   user: AuthUser | null;
   cloud?: CloudInstanceInfo | null;
+  cloudReadOnly?: boolean;
   demoMode: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -115,6 +118,7 @@ type WorkspaceSidebarAndListProps = {
 export const WorkspaceSidebarAndList = ({
   runtime,
   prefs,
+  tagPins,
   paneResize,
   queries,
   mutations,
@@ -128,6 +132,7 @@ export const WorkspaceSidebarAndList = ({
   authRequired,
   user,
   cloud = null,
+  cloudReadOnly = false,
   demoMode,
   isLoggingOut,
   onLogout,
@@ -277,6 +282,7 @@ export const WorkspaceSidebarAndList = ({
               authRequired={authRequired}
               user={user}
               cloud={cloud}
+              cloudReadOnly={cloudReadOnly}
               selectedNotebookId={selection.selectedNotebookId}
               view={memoView}
               canCreateMemo={queries.canCreateMemo}
@@ -313,6 +319,12 @@ export const WorkspaceSidebarAndList = ({
               }}
               onOpenAssets={nav.handleOpenAssets}
               onOpenTags={nav.handleOpenTags}
+              pinnedTags={tagPins.pinnedTags}
+              onLoadTags={() => repository.listTags()}
+              selectedTag={selectedTag}
+              onSelectTag={nav.handleSelectTag}
+              onTogglePinnedTag={tagPins.onTogglePinnedTag}
+              onMovePinnedTag={tagPins.onMovePinnedTag}
               onOpenTemplates={nav.handleOpenTemplates}
               onOpenImport={() => runtime.noteImport.open(undefined, queries.createMemoNotebookId ?? queries.defaultMemoNotebookId ?? "")}
               pluginHost={plugin.pluginHost}

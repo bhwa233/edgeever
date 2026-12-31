@@ -275,8 +275,12 @@ export function useWorkspaceMutations({
         desktopRuntime: Boolean(window.edgeeverDesktop?.isAvailable),
       });
       const data = requiresRemoteMemo ? await api.createMemo(input) : await repository.createMemo(input);
-      if (requiresRemoteMemo) notifyRepositoryMutation(localDataScope, { type: "note.created", note: data.memo });
-      await putLocalMemo(localDataScope, data.memo);
+      try {
+        await putLocalMemo(localDataScope, data.memo);
+      } finally {
+        // The note exists on the server even if this device cannot store it.
+        if (requiresRemoteMemo) notifyRepositoryMutation(localDataScope, { type: "note.created", note: data.memo });
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -321,12 +325,15 @@ export function useWorkspaceMutations({
       const data = requiresRemoteMemo
         ? await api.useTemplate(input.templateId, input.notebookId, input.locale, timeZone)
         : await repository.useTemplate(input.templateId, input.notebookId, input.locale, timeZone);
-      if (requiresRemoteMemo) notifyRepositoryMutation(localDataScope, {
-        type: "note.created",
-        note: data.memo,
-        origin: { kind: "template", templateId: input.templateId },
-      });
-      await putLocalMemo(localDataScope, data.memo);
+      try {
+        await putLocalMemo(localDataScope, data.memo);
+      } finally {
+        if (requiresRemoteMemo) notifyRepositoryMutation(localDataScope, {
+          type: "note.created",
+          note: data.memo,
+          origin: { kind: "template", templateId: input.templateId },
+        });
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -469,6 +476,12 @@ export function useWorkspaceMutations({
     activePane,
     clearMemoSelection,
     memos,
+    onDeletingMemoIds: (deletedMemoIds) => {
+      if (pendingCreatedMemoIdRef.current && deletedMemoIds.has(pendingCreatedMemoIdRef.current)) {
+        clearPendingCreatedMemo();
+      }
+      setCreatedMemoEditId((current) => (current && deletedMemoIds.has(current) ? null : current));
+    },
     queryClient,
     repository,
     selectedMemoId,

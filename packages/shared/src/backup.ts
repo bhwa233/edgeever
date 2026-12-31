@@ -179,6 +179,7 @@ export const JsonBackupMemoSchema = z.object({
     height: z.number().int().positive().nullable(),
     createdAt: DateTimeSchema,
     updatedAt: DateTimeSchema,
+    sourceModifiedAt: DateTimeSchema.nullable().optional(),
     archivePath: z.string().trim().min(1),
   })),
 });
@@ -251,6 +252,7 @@ export type DesktopBackupError = { code: string; message?: string; status?: numb
 // Optional WebDAV copy of each completed local backup. The password stays in the main process.
 export type DesktopOffsiteConfig = { enabled: boolean; url: string; username: string; folder: string };
 export type DesktopOffsiteStatus = {
+  archiveStates?: Record<string, "uploading" | "uploaded" | "failed" | "pending" | "unrecorded">;
   config: DesktopOffsiteConfig;
   passwordSet: boolean;
   secureStorageAvailable: boolean;

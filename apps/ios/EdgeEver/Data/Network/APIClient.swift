@@ -1,10 +1,15 @@
 import Foundation
 
 actor APIClient {
+    static let cloudEntitlementHeader = "X-EdgeEver-Cloud-Entitlement"
+
     private(set) var baseURL: URL
     private(set) var token: String?
     var onUnauthorized: (@Sendable () -> Void)?
     private var onMfaRebindRequired: (@Sendable () -> Void)?
+    private var onEntitlementChanged: (@Sendable (String) -> Void)?
+    private var lastObservedEntitlementFingerprint: String?
+    private var expectCloudEntitlementBaseline = false
 
     let session: URLSession
     /// The models.dev fallback for model limits (#652); `nil` turns it off.
@@ -29,11 +34,26 @@ actor APIClient {
     }
 
     func update(baseURL: URL, token: String?, onUnauthorized: (@Sendable () -> Void)? = nil) {
-        self.baseURL = baseURL.edgeEverNormalizedBase
+        let normalizedBase = baseURL.edgeEverNormalizedBase
+        if normalizedBase != self.baseURL || token != self.token {
+            lastObservedEntitlementFingerprint = nil
+            expectCloudEntitlementBaseline = false
+        }
+        self.baseURL = normalizedBase
         self.token = token
         if let onUnauthorized {
             self.onUnauthorized = onUnauthorized
         }
+    }
+
+    func configureEntitlementTracking(persistedFingerprint: String?, isCloudSession: Bool) {
+        let trimmed = persistedFingerprint?.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastObservedEntitlementFingerprint = (trimmed?.isEmpty == false) ? trimmed : nil
+        expectCloudEntitlementBaseline = isCloudSession
+    }
+
+    var currentEntitlementFingerprint: String? {
+        lastObservedEntitlementFingerprint
     }
 
     func setOnUnauthorized(_ handler: (@Sendable () -> Void)?) {
@@ -44,6 +64,11 @@ actor APIClient {
     /// recovery-code session). The UI must switch to the forced rebind screen.
     func setOnMfaRebindRequired(_ handler: (@Sendable () -> Void)?) {
         onMfaRebindRequired = handler
+    }
+
+    /// Called when an authenticated API response returns a changed `X-EdgeEver-Cloud-Entitlement` header.
+    func setOnEntitlementChanged(_ handler: (@Sendable (String) -> Void)?) {
+        onEntitlementChanged = handler
     }
 
     // MARK: - Instance diagnostics
@@ -146,8 +171,11 @@ actor APIClient {
 
     // MARK: - Sync
 
-    func getMobileSyncBootstrapPage(afterId: String?, limit: Int = 200) async throws -> MobileSyncBootstrapPage {
+    func getMobileSyncBootstrapPage(afterId: String?, limit: Int = 200, tableRecords: Bool = false) async throws -> MobileSyncBootstrapPage {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if tableRecords {
+            items.append(.init(name: "tableRecords", value: "1"))
+        }
         if let afterId, !afterId.isEmpty {
             items.append(.init(name: "afterId", value: afterId))
             items.append(.init(name: "includeMetadata", value: "0"))
@@ -155,13 +183,17 @@ actor APIClient {
         return try await request(path: "/api/v1/sync/bootstrap", query: items)
     }
 
-    func getMobileSyncChanges(cursor: Int, limit: Int = 200) async throws -> MobileSyncChangesPage {
-        try await request(
+    func getMobileSyncChanges(cursor: Int, limit: Int = 200, tableRecords: Bool = false) async throws -> MobileSyncChangesPage {
+        var query: [URLQueryItem] = [
+            .init(name: "cursor", value: String(cursor)),
+            .init(name: "limit", value: String(limit)),
+        ]
+        if tableRecords {
+            query.append(.init(name: "tableRecords", value: "1"))
+        }
+        return try await request(
             path: "/api/v1/sync/changes",
-            query: [
-                .init(name: "cursor", value: String(cursor)),
-                .init(name: "limit", value: String(limit)),
-            ]
+            query: query
         )
     }
 
@@ -260,23 +292,53 @@ actor APIClient {
     func applyTableOperations(
         memoId: String,
         expectedRevision: Int,
-        operations: [JSONValue]
+        operations: [JSONValue],
+        compactTable: Bool = false
     ) async throws -> MemoDetail {
         struct Body: Encodable {
             var expectedRevision: Int
             var operations: [JSONValue]
         }
+        var query: [URLQueryItem] = []
+        if compactTable { query.append(.init(name: "compactTable", value: "1")) }
         let response: MemoResponse = try await request(
             path: "/api/v1/memos/\(memoId)/table/operations",
             method: "POST",
+            query: query,
             body: Body(expectedRevision: expectedRevision, operations: operations)
         )
         return response.memo
     }
 
-    func getMemo(id: String, includeDeleted: Bool = false) async throws -> MemoDetail {
+    func queryTableRecords(
+        memoId: String,
+        revision: Int? = nil,
+        cursor: String? = nil,
+        limit: Int = 100
+    ) async throws -> TableQueryPageResponse {
+        struct ViewSpec: Encodable {
+            var match = "all"
+            var filters: [String] = []
+            var sorts: [String] = []
+        }
+        struct Body: Encodable {
+            var revision: Int?
+            var cursor: String?
+            var limit: Int
+            var view: ViewSpec
+            var includeTotal: Bool
+        }
+        return try await request(
+            path: "/api/v1/memos/\(memoId)/table/query",
+            method: "POST",
+            body: Body(revision: revision, cursor: cursor, limit: limit, view: ViewSpec(), includeTotal: false)
+        )
+    }
+
+    func getMemo(id: String, includeDeleted: Bool = false, compactTable: Bool = false) async throws -> MemoDetail {
         var query: [URLQueryItem] = []
         if includeDeleted { query.append(.init(name: "includeDeleted", value: "1")) }
+        if compactTable { query.append(.init(name: "compactTable", value: "1")) }
         let response: MemoResponse = try await request(path: "/api/v1/memos/\(id)", query: query)
         return response.memo
     }
@@ -456,6 +518,20 @@ actor APIClient {
         )
     }
 
+    func mergeMemos(memoIds: [String], notebookId: String? = nil, title: String? = nil) async throws -> MemoDetail {
+        struct Body: Encodable {
+            var memoIds: [String]
+            var notebookId: String?
+            var title: String?
+        }
+        let response: MemoResponse = try await request(
+            path: "/api/v1/memos/merge",
+            method: "POST",
+            body: Body(memoIds: memoIds, notebookId: notebookId, title: title)
+        )
+        return response.memo
+    }
+
     // MARK: - Core request
 
     struct EmptyBody: Encodable {}
@@ -494,6 +570,11 @@ actor APIClient {
         }
         if http.statusCode == 401, notifyUnauthorized {
             onUnauthorized?()
+        } else if http.statusCode != 401 {
+            observeEntitlementHeader(
+                http.value(forHTTPHeaderField: Self.cloudEntitlementHeader),
+                path: request.url?.path ?? ""
+            )
         }
         guard (200 ..< 300).contains(http.statusCode) else {
             let error = Self.decodeAPIError(
@@ -509,10 +590,40 @@ actor APIClient {
         return data
     }
 
+    private func observeEntitlementHeader(_ rawHeader: String?, path: String) {
+        guard let fingerprint = rawHeader?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !fingerprint.isEmpty
+        else { return }
+
+        if path == "/api/v1/auth/session" {
+            lastObservedEntitlementFingerprint = fingerprint
+            return
+        }
+
+        if let previous = lastObservedEntitlementFingerprint {
+            guard previous != fingerprint else { return }
+            lastObservedEntitlementFingerprint = fingerprint
+            onEntitlementChanged?(fingerprint)
+            return
+        }
+
+        lastObservedEntitlementFingerprint = fingerprint
+        if expectCloudEntitlementBaseline {
+            onEntitlementChanged?(fingerprint)
+        }
+    }
+
     /// Build an `APIError` from an `{ "error": { code, message, details? } }` body.
     static func decodeAPIError(status: Int, data: Data, retryAfter: String? = nil) -> APIError {
-        let message = parseErrorMessage(data: data) ?? HTTPURLResponse.localizedString(forStatusCode: status)
+        let rawMessage = parseErrorMessage(data: data) ?? HTTPURLResponse.localizedString(forStatusCode: status)
         let code = parseErrorCode(data: data)
+        // App Store 3.1.1 compliance: never render external billing/renewal URLs inside the iOS app.
+        let message: String
+        if status == 402 || code == "tenant_suspended" {
+            message = "This workspace is currently paused. Please check the notifications sent to your registered email."
+        } else {
+            message = rawMessage
+        }
         var challenge: MfaChallenge?
         if code == "mfa_required" {
             struct Envelope: Decodable {
@@ -578,8 +689,20 @@ struct APIError: Error, LocalizedError, Equatable, Sendable {
 
     var errorDescription: String? { message }
     var isUnauthorized: Bool { status == 401 }
+    var isTenantSuspended: Bool { status == 402 || code == "tenant_suspended" }
+    var isTenantDeleted: Bool { status == 410 || code == "tenant_deleted" }
+    var isInstanceReadOnly: Bool { code == "instance_read_only" || code == "maintenance_read_only" }
+    var isStorageQuotaExceeded: Bool { status == 413 || code == "storage_quota_exceeded" || code == "upload_too_large" }
     var isMfaRebindRequired: Bool { status == 403 && code == "mfa_rebind_required" }
     var isRevisionConflict: Bool { code == "revision_conflict" || status == 409 }
+    /// Non-retryable SaaS/auth/quota/read-only 4xx errors must halt automatic outbox retries.
+    var isRetryableSyncFailure: Bool {
+        if status == 408 || status == 429 || status >= 500 {
+            return true
+        }
+        let nonRetryable: Set<Int> = [400, 401, 402, 403, 405, 410, 413, 415, 422]
+        return !nonRetryable.contains(status)
+    }
     /// Server has no **memo** row for this id (update / edit-session).
     /// Tight match only — never treat notebook/resource/workspace "not found" as memo 404.
     var isMemoNotFound: Bool {

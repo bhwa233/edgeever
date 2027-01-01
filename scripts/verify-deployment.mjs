@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DEPLOYMENT_TARGETS_PATH } from "./wrangler-runner.mjs";
 
@@ -144,6 +144,7 @@ const healthFailureContext = ({ body, deploymentVersionId, response }) => {
 export const verifyCloudflareWorkerHealth = async ({
   deploymentUrl,
   deploymentVersionId,
+  minimumMigration,
   fetchImpl = fetch,
   attempts = 4,
   retryDelayMs = 1_000,
@@ -170,6 +171,13 @@ export const verifyCloudflareWorkerHealth = async ({
       }
 
       if (response.ok && payload?.ok === true) {
+        if (minimumMigration !== undefined && (
+          !/^\d+$/.test(String(payload.migration)) || Number(payload.migration) < minimumMigration
+        )) {
+          throw new Error(
+            `Worker reports D1 migration ${payload.migration ?? "unknown"}, expected at least ${minimumMigration}. Check the live DB binding.`,
+          );
+        }
         return { healthUrl, payload };
       }
 
@@ -259,7 +267,12 @@ const main = async () => {
     return;
   }
 
+  const migrations = readdirSync(new URL("../migrations/", import.meta.url))
+    .filter((name) => /^\d+_.*\.sql$/.test(name))
+    .map((name) => Number.parseInt(name, 10));
+  if (!migrations.length) throw new Error("No local D1 migrations found for deployment verification.");
   const health = await verifyCloudflareWorkerHealth({
+    minimumMigration: Math.max(...migrations),
     deploymentUrl,
     deploymentVersionId: capturedTargets.versionId,
   });

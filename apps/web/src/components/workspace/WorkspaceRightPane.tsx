@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   AuthUser,
+  CloudInstanceInfo,
   ResolvedNoteProse,
   StartupNotebookPreference,
 } from "@edgeever/shared";
@@ -39,6 +40,7 @@ import type {
 } from "@/lib/app-helpers";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { paneEnterMotion } from "@/lib/motion";
+import type { usePinnedTags } from "@/lib/pinned-tags";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { cn } from "@/lib/utils";
 import { WorkspaceEditorSurface } from "./WorkspaceEditorSurface";
@@ -68,6 +70,7 @@ export const PaneLoadingFallback = ({ label = "Loading" }: { label?: string }) =
 type WorkspaceRightPaneProps = {
   runtime: ReturnType<typeof useWorkspaceRuntimeEffects>;
   prefs: ReturnType<typeof useWorkspacePreferences>;
+  tagPins: ReturnType<typeof usePinnedTags>;
   queries: ReturnType<typeof useWorkspaceQueries>;
   mutations: ReturnType<typeof useWorkspaceMutations>;
   nav: ReturnType<typeof useWorkspaceNavigation>;
@@ -93,6 +96,8 @@ type WorkspaceRightPaneProps = {
   localDataScope: string;
   authRequired: boolean;
   demoMode: boolean;
+  allowExternalObjectStorage?: boolean;
+  cloud?: CloudInstanceInfo | null;
   user: AuthUser | null;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -128,11 +133,13 @@ type WorkspaceRightPaneProps = {
   clearPendingCreatedMemo: () => void;
   onMobileDefaultEditConsumed: () => void;
   onRegisterPendingEditorSave: (save: (() => Promise<boolean>) | null) => void;
+  onEditorMemoNotebookChanged: (memo: { id: string; notebookId: string }) => void;
 };
 
 export const WorkspaceRightPane = ({
   runtime,
   prefs,
+  tagPins,
   queries,
   mutations,
   nav,
@@ -158,6 +165,8 @@ export const WorkspaceRightPane = ({
   localDataScope,
   authRequired,
   demoMode,
+  allowExternalObjectStorage = true,
+  cloud = null,
   user,
   isLoggingOut,
   onLogout,
@@ -193,6 +202,7 @@ export const WorkspaceRightPane = ({
   clearPendingCreatedMemo,
   onMobileDefaultEditConsumed,
   onRegisterPendingEditorSave,
+  onEditorMemoNotebookChanged,
 }: WorkspaceRightPaneProps) => {
   const { t } = useTranslation();
   const showPath = runtime.isDesktop && !desktopFocusModeActive && prefs.inlineList
@@ -329,6 +339,8 @@ export const WorkspaceRightPane = ({
                 isLoggingOut={isLoggingOut}
                 authRequired={authRequired}
                 demoMode={demoMode}
+                allowExternalObjectStorage={allowExternalObjectStorage}
+                cloud={cloud}
                 isOwner={authRequired && user?.role === "owner"}
                 user={user}
                 noteImport={runtime.noteImport}
@@ -353,6 +365,8 @@ export const WorkspaceRightPane = ({
               <TagsPane
                 onClose={nav.handleCloseAssets}
                 onSelectTag={nav.handleSelectTag}
+                pinnedTags={tagPins.pinnedTags}
+                onTogglePinnedTag={tagPins.onTogglePinnedTag}
                 repository={repository}
                 onOpenExecutionCenter={nav.handleOpenExecutionCenter}
               />
@@ -504,6 +518,7 @@ export const WorkspaceRightPane = ({
                 onDuplicateMemo={selectionActions.handleDuplicateMemo}
                 onOpenMemoInNewWindow={noteWindows.handleOpenMemoInNewWindow}
                 onRegisterPendingEditorSave={onRegisterPendingEditorSave}
+                onEditorMemoNotebookChanged={onEditorMemoNotebookChanged}
               />
             )}
           </m.div>

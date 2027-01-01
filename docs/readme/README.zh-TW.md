@@ -3,7 +3,7 @@
     <img src="../../assets/brand/edgeever-icon.svg" alt="EdgeEver Logo" width="48" align="absmiddle" /> EdgeEver
   </h1>
   <p>
-    <b>AI 原生筆記應用與 Notion / Obsidian / Evernote 替代方案。支援全平台瞬時同步、多形態富筆記（多維表格、白板、心智圖、圖表、海報）、外部連接器、網頁擷取與原生 MCP。Cloudflare 100% 免費代管或 Docker 自行託管。</b>
+    <b>AI 原生筆記應用與 Notion / Obsidian / Evernote 替代方案。支援全平台瞬時同步、多形態富筆記（多維表格、白板、心智圖、圖表、海報）、外部連接器、網頁擷取與原生 MCP。開箱即用，亦可自託管於 Cloudflare 或 Docker。</b>
   </p>
   <p>
     <a href="https://github.com/tianma-if/edgeever/stargazers"><img src="https://img.shields.io/github/stars/tianma-if/edgeever?style=social" alt="GitHub Stars" /></a>
@@ -18,27 +18,29 @@
     <a href="https://trendshift.io/repositories/82131" target="_blank"><img src="https://trendshift.io/api/badge/repositories/82131" alt="tianma-if/edgeever | Trendshift" width="250" height="55" /></a>
   </p>
   <p>
-    <a href="../../README.zh-CN.md">简体中文</a> | <b>繁體中文</b> | <a href="../../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.de.md">Deutsch</a> | <a href="README.fr.md">Français</a> | <a href="README.ja.md">日本語</a> | <a href="README.pl-PL.md">Polski</a> | <a href="README.ru.md">Русский</a> | <a href="README.vi.md">Tiếng Việt</a>
+    <a href="../../README.zh-CN.md">简体中文</a> | <b>繁體中文</b> | <a href="../../README.md">English</a> | <a href="README.es.md">Español</a> | <a href="README.de.md">Deutsch</a> | <a href="README.fr.md">Français</a> | <a href="README.ja.md">日本語</a> | <a href="README.pl-PL.md">Polski</a> | <a href="README.ru.md">Русский</a> | <a href="README.vi.md">Tiếng Việt</a> | <a href="README.ar.md">العربية</a>
   </p>
   <p>
-    <a href="#wechat-group"><img src="../../assets/readme/community/wechat.svg" alt="WeChat" width="16" height="16" align="absmiddle" /> 微信交流群</a> &nbsp;|&nbsp;
-    <a href="https://demo.edgeever.org">🌐 線上展示</a> &nbsp;|&nbsp;
-    <a href="https://github.com/users/tianma-if/projects/1">🗺️ 路線圖</a> &nbsp;|&nbsp;
-    <a href="#全平台用戶端與瀏覽器外掛">📱 用戶端與外掛下載</a> &nbsp;|&nbsp;
-    <a href="#features">核心功能與場景矩陣</a> &nbsp;|&nbsp;
-    <a href="../note-migration-guide.md">📥 第三方筆記遷入</a>
+    <strong><a href="https://app.edgeever.app/?ref=gh-readme-nav">🚀 免費使用</a></strong> &nbsp;|&nbsp;
+    <a href="#部署">🛠️ 開源自託管</a> &nbsp;|&nbsp;
+    <a href="#全平台用戶端與瀏覽器外掛">📱 用戶端與外掛</a> &nbsp;|&nbsp;
+    <a href="../note-migration-guide.md">📥 筆記遷入</a> &nbsp;|&nbsp;
+    <a href="#wechat-group"><img src="../../assets/readme/community/wechat.svg" alt="WeChat" width="16" height="16" align="absmiddle" /> 微信群</a>
   </p>
   <p align="center">
-    <img src="../../assets/readme/edgeever-hero-v8.png" alt="EdgeEver 產品工作區預覽" width="800" />
+    <a href="https://app.edgeever.app/?ref=gh-readme-hero">
+      <img src="../../assets/readme/edgeever-hero-v8.png" alt="EdgeEver 產品工作區預覽 — 點擊免費使用" width="800" />
+    </a>
   </p>
 </div>
 
 EdgeEver 是一款現代化的開源筆記與個人知識庫工作區。它延續經典高效的三欄工作區體驗（目錄樹 · 筆記列表 · 編輯寫作），同時具備完全開放的資料架構與原生 AI Agent 聯動能力，讓個人知識沉澱更輕量、更自由。
 
-> 💡 **終身免伺服器，100% 免費**
-> EdgeEver 可以免費執行在 Cloudflare 配額內，無需購買或維護伺服器；希望使用 VPS、NAS 或家用伺服器的使用者，也可以透過 Docker 部署同一套應用程式。
-
-> ⭐ 如果 EdgeEver 對你有幫助，歡迎點個 Star。你的支持會幫助更多人發現這個專案。
+> [!TIP]
+> **[開箱即用](https://app.edgeever.app/?ref=gh-readme-top)** —— 無需伺服器與技術設定，登入後即享電腦、手機、網頁不限裝置即時同步、自動更新與雲端防誤刪備份。  
+> 🎉 **新年早鳥 75 折**（至 2027-01-15）：~~$48~~ **$36/年**（或 ~~¥128~~ **¥96/年**）起，單次年付**絕不自動扣費**，享 14 天全額退款 · [查看方案與定價](https://edgeever.org/pricing/?ref=gh-readme-top)
+>
+> **偏愛自己掌控基礎設施？** 全端開源，支援自託管於個人 Cloudflare 帳號或私有 VPS / NAS（[查看部署指南](#部署)）。如果 EdgeEver 對你有幫助，歡迎點個 ⭐ **Star**！
 
 ## 為什麼做 EdgeEver
 
@@ -53,12 +55,6 @@ EdgeEver 是一款現代化的開源筆記與個人知識庫工作區。它延�
 * **AFFiNE**：主打文件與無限白板融合，堪稱開源界的「重型航空母艦」；但多數個人使用者日常要的其實是一台隨叫隨到、零油費、極其順手的「電動機車」。它與上面提到的思源筆記存在類似的日常使用負擔，且白板型態不利於純 Markdown 遷移；同步上，官方免費雲端受容量、單檔大小與版本歷史等配額限制，擴容需付費訂閱，自建則需維運 PostgreSQL、Redis 等多服務堆疊。
 
 **EdgeEver 恰好填補了這一空白**：全端開源，提供真正**零感知、低延遲的多端瞬時雲端同步**，且全部服務均可免費自行託管；同時保留經典三欄版面與流暢排版，萬條筆記常駐依然輕盈絲滑，原生支援接入 AI Agent，部署維護零門檻、零費用。
-
-## 線上展示
-
-- Demo 網址：[https://demo.edgeever.org](https://demo.edgeever.org)
-
-公開展示環境會在每天凌晨 3:00（北京時間）自動重設並還原範例筆記，請不要儲存私密內容。
 
 ## 全平台用戶端與瀏覽器外掛
 
@@ -100,17 +96,31 @@ EdgeEver 是一款現代化的開源筆記與個人知識庫工作區。它延�
 | :--- | :--- |
 | **寫作、整理與檢索** | • **沉浸式雙模編輯器**：可調三欄工作區、專注模式頁寬/縮放與桌面端多視窗獨立開啟筆記；富文字與 Markdown 瞬時切換，內建範本庫、數學/化學公式、可摺疊程式碼區塊、儲存格合併與 Excel/WPS 表格直貼、正則尋找取代、大綱摺疊記憶及版本歷程回溯<br>• **富媒體嵌塊與自訂排版**：內文支援嵌入 Excalidraw 白板區塊、外部書籤卡片、帶章節錨點與有效性校驗的筆記引用卡片，以及 Bilibili / YouTube / 直連影片播放；支援依筆記本或單篇自訂封面、章節導覽、內文配色、拍立得畫框與字級行距<br>• **多層級目錄與中文分詞檢索**：無限層級目錄樹、標籤體系、預設啟動筆記本、依帳號從「全部筆記」隱藏指定筆記本、拖放排序、批次合併/移動與工作區 URL 同步，搭配伺服端及離線鏡像中文分詞檢索、寬鬆匹配與歷史篩選<br>• **大附件管理與本機編輯回存**：筆記內預覽 PDF / Word、行動端原生影片直放與 QuickLook / 外部應用程式開啟、附件批次清理、桌面端本機編輯自動回存；全端圖片智慧壓縮（保護長截圖清晰度）與 5 MiB 分塊斷點續傳（最大 1 GiB） |
 | **多形態富筆記與視覺化** | • **AI 多維表格、公式自動化與公開表單**：一句話產生結構化業務表，內建表格、看板、日曆、畫廊、列表、圖表 6 種視圖；支援公式欄位、自動化規則、單列屬性變更歷程、列筆記（每列獨立展開長文）、分組、欄位統計彙總、多選批次操作、記錄詳情抽屜、單選色卡、CSV / XLSX 匯入匯出與行動端原生瀏覽，並可一鍵發布免登入收集表單<br>• **原生白板與內文嵌入畫布（Excalidraw）**：既可建立獨立無限畫布白板筆記，也可在一般文件中直接插入白板區塊，自動儲存並支援匯出 PNG、SVG 與 `.excalidraw`<br>• **AI 心智圖與架構圖表**：支援互動式心智圖（含節點插圖、等比縮放與放大預覽）及 Mermaid 流程圖、循序圖、架構圖即時繪製與 AI 對話產生<br>• **AI 智慧資訊圖與畫布海報**：對話式一鍵產生時間線、對比矩陣、四象限圖等結構化視覺圖表；內建原生畫布海報筆記，按兩下即改封面與社群視覺卡片 |
-| **全渠道採集、連接與遷移** | • **瀏覽器擷取與 20+ 平台適配**：支援網頁內文提取、選取圖文、區域框選及儲存後調整筆記本/標籤，深度適配微信公眾號、小紅書、X、Instagram、知乎、Reddit、GitHub、LINUX DO、小眾軟體論壇、美卡論壇、暴雪論壇、Figma 論壇、Shopify 社群、飛書雲端文件、Bilibili、YouTube 等<br>• **外部連接器**：原生對接 Notion 與飛書 / Lark 雲端文件（定時雙向同步），以及桌面端 IMAP 郵箱依規則增量拉取，筆記自動標註來源徽章；更多連接器持續擴展中，歡迎提交 PR 共建<br>• **行動端分享、桌面截圖與微信歸檔**：手機系統分享轉存圖片、公眾號文章與圖集；桌面端全域快捷鍵框選螢幕截圖直存；合併轉發微信聊天記錄一鍵轉為保留時間軸、引用與多媒體的結構化筆記<br>• **第三方筆記、Word 與表格一鍵遷入**：圖形介面原生匯入 Evernote（印象筆記）、Obsidian、Notion、思源筆記、flomo、Joplin、Markdown 目錄、Word（`.docx`）文件及 CSV / XLSX 工作表（轉為多維表格），完整保留層級與附件 |
+| **全渠道採集、連接與遷移** | • **瀏覽器擷取與 20+ 平台適配**：支援網頁內文提取、選取圖文、區域框選及儲存後調整筆記本/標籤，深度適配微信公眾號、小紅書、X、Instagram、知乎、Reddit、GitHub、LINUX DO、小眾軟體論壇、美卡論壇、暴雪論壇、Figma 論壇、Shopify 社群、飛書雲端文件、Bilibili、YouTube 等<br>• **開放外部連接器協議（`@edgeever/connectors`）**：提供開放的連接器契約、服務端加密憑證、雙向同步規則、衝突保護、筆記來源徽章與桌面端定時執行底座，支援接入自訂連接器或後續官方連接器權益包<br>• **行動端分享、桌面截圖與微信歸檔**：手機系統分享轉存圖片、公眾號文章與圖集；桌面端全域快捷鍵框選螢幕截圖直存；合併轉發微信聊天記錄一鍵轉為保留時間軸、引用與多媒體的結構化筆記<br>• **第三方筆記、Word 與表格一鍵遷入**：圖形介面原生匯入 Evernote（印象筆記）、Obsidian、Notion、思源筆記、flomo、Joplin、Markdown 目錄、Word（`.docx`）文件及 CSV / XLSX 工作表（轉為多維表格），完整保留層級與附件 |
 | **排版分發與知識共享** | • **獨立知識庫網站與實例內共享**：一鍵將整個筆記本公開發布為帶目錄樹導覽的獨立靜態網站（支援依時間排序章節與密碼保護）；同一實例內支援向其他成員帳號唯讀共享單篇筆記或整本筆記本<br>• **單篇筆記外鏈分享**：支援自訂短網址、存取密碼、有效期限、閱讀統計、寬螢幕閱讀、摺疊大綱、QR Code 下載與 Raw Markdown 直連<br>• **帶排版複製**：保留目前排版樣式與圖片，可直接貼上到微信公眾號、知乎、X 文章、部落格等編輯器<br>• **高質感長圖與多格式匯出**：內建多款質感長圖主題與 Monogram 頭像，支援匯出高畫質長圖、程式碼卡片及標準 MD / HTML / PDF / XLSX |
 | **AI 與 Agent 協同** | • **伴隨式 AI 助手與 BYOK**：側邊欄選取範圍/全文摘要、潤色、翻譯與超長文自動分段續寫；精靈式接入 OpenAI、Anthropic、Gemini 等相容服務，支援加密自訂請求標頭與輸出預算控制<br>• **原生 Agent 協定（MCP & ACP）**：內建 Remote MCP（支援全域或依筆記本白名單精細化授權、Markdown 與多維表格視圖/公式/自動化完整讀寫、附件預簽章上傳與讀取下載、資訊圖/圖表/海報及外部連接器管理）；桌面端內建 ACP 支援直連 Codex、Claude Code、Antigravity、OpenCode、OpenClaw、DeepSeek Harness、CodeBuddy、WorkBuddy、Hermes Agent、Grok Build、pi agent 協同創作，可在側邊欄切換模型與思考強度<br>• **內建錄音與影音轉文字**：Web 與桌面端支援直接錄音並開啟自動轉寫；支援用戶端提取影音音軌切片轉寫，以及內嵌音訊倍速播放 |
-| **外掛與主題生態** | • **官方/社群外掛市集與跨端同步**：內建 `EdgeEver Tasks`（跨筆記待辦彙總）、`EdgeEver AI RSS`（AI 每日訂閱摘要）等官方外掛，支援從社群市集、GitHub 或 Manifest 網址一鍵安裝並在 Web 與桌面端自動同步<br>• **全能力外掛 API（`@edgeever/plugin-api`）**：開放筆記/範本/附件讀寫、跨筆記任務查詢、編輯器互動與內嵌區塊（Embeds）、側邊欄導覽/面板/通知/全域指令、內建 AI 呼叫（桌面端可路由至本機 ACP Agent）及桌面定時任務<br>• **無程式碼主題**：支援純宣告式 JSON 主題包自訂介面與富文字程式碼區塊樣式（桌面多視窗自動同步） |
+| **外掛與深度自訂** | • **官方外掛市集與自動同步**：內建官方外掛市集（支援搜尋、排序與社群開源外掛投稿），同時支援從 GitHub 或 Manifest 網址一鍵安裝，已安裝外掛與啟停狀態隨工作區在 Web 與桌面端自動同步（內建 `EdgeEver Tasks`、`EdgeEver AI Memory` 等官方外掛）<br>• **全能力外掛 API（`@edgeever/plugin-api`）**：開放筆記/範本/附件讀寫、跨筆記任務查詢、編輯器互動與內嵌區塊（Embeds）、側邊欄導覽/面板/通知/全域指令、內建 AI 呼叫（桌面端可路由至本機 ACP Agent）及桌面定時任務<br>• **無程式碼主題**：支援純宣告式 JSON 主題包自訂介面與富文字程式碼區塊樣式（桌面多視窗自動同步） |
 | **多端同步與自託管底座** | • **全平台瞬時同步、離線優先與多語言**：涵蓋 Web / macOS / Windows / Linux / iOS / Android 且無裝置數限制，全端內建 9 種介面語言；行動端支援 `/` 斜線選單、文件大綱、手勢抽屜、點哪編哪與原生多維表格瀏覽；斷網流暢寫作、連網增量同步，基於 SQLite 與無損 ZIP 匯入匯出<br>• **零成本 Serverless 與 Docker 自託管**：100% 執行於 Cloudflare 免費配額（約 15 萬條短筆記與 5 萬張圖片），或使用同一套程式碼在私有 VPS / NAS 上透過 Docker 一鍵部署<br>• **儲存擴充與第三方圖床**：實例支援掛載 S3 相容物件儲存（OSS）；支援桌面端 PicGo / PicList 及網頁與桌面端 CloudFlare ImgBed 圖床直傳<br>• **桌面端自動災備與企業級安全**：本機定時備份（多快照、可選 `.edgeever.enc` 密碼加密與 WebDAV 異地同步，形成本機 + 伺服端 + 異地三重保險）；單一實例多帳號空間隔離與成員唯讀共享、防暴力破解限流、TOTP 2FA 與工作階段管理 |
 
 ## 不只是筆記
 
-除了作為個人筆記與知識庫，EdgeEver 也可以直接作為 **AI 自動化內容創作的底座** 使用。借助原生 MCP / ACP、外部連接器（Notion、飛書文件、IMAP 郵箱）、開放外掛機制（支援定時任務與內建 AI 呼叫）、多形態富筆記（文件、多維表格、白板、圖表、資訊圖表、海報）及全管道採集分發能力，你可以用 AI Agent 或外掛串聯起「素材沉澱 → 自動生成 → 人工審校 → 一鍵發布」的完整內容工作流。
+除了個人筆記與知識庫，EdgeEver 還可依需求擴充為：
 
-## 部署
+- **AI 自動化內容底座**：結合原生 MCP / ACP、外部連接器、定時外掛與多形態富筆記，串聯「素材沉澱 → 自動生成 → 人工審校 → 一鍵發布」的完整工作流。
+- **自訂業務工作台**：透過外掛的自訂側邊欄與工作台畫布，混排儀表板、多維表格與原生文件，依需求搭建專案管理、輕量 CRM、營運看板等工作台（未安裝外掛時零干擾）。
+
+<a id="部署"></a>
+## 開始使用
+
+EdgeEver 的核心功能在官方雲與自託管版本中 **100% 一致**，且資料隨時可無損雙向遷移。
+
+- **☁️ 直接用官方託管雲（適合想零門檻上手的使用者）**  
+  不想註冊 Cloudflare、綁卡開通 R2、折騰個人網域，也不想維護 VPS / NAS？官方雲登入即用，免去一切前期設定與後續雜事，內建 10 GB（Pro）/ 50 GB（Ultra）附件空間、獨立公開分享網域與雲端防誤刪恢復，付費使用者到期**永不自動刪資料**。  
+  提供永久 Free 免費版；新年早鳥 75 折（至 2027-01-15）**$36/年**（或 **¥96/年**）起（單次年付**絕不自動續費**，14 天全額退款），同時也是支持開源專案長期維護最直接的方式。  
+  👉 **[免費開始使用 →](https://app.edgeever.app/?ref=gh-readme-deploy)** · [查看方案與定價](https://edgeever.org/pricing/?ref=gh-readme-deploy)
+
+- **🛠️ 自己開源自託管（適合已有雲端帳號或伺服器的使用者）**  
+  如果你已經熟悉 Cloudflare + 個人網域，或者手頭有現成的 VPS / NAS，按下方指南花幾分鐘完成首次部署即可，資料完全留在你自己的基礎設施中。
 
 Cloudflare 是建議的零伺服器部署方式；希望使用 VPS、NAS 或家用伺服器的使用者也可以選擇 Docker。
 
@@ -220,7 +230,7 @@ curl -fsSL https://edgeever.org/install.sh | bash
 
 ### 外掛與個人化主題
 
-Web 與桌面版支援功能外掛與個人化主題，可從官方/社群市集（內建 `EdgeEver Tasks` 跨筆記待辦彙總、`EdgeEver AI RSS` 每日訂閱摘要等官方外掛，支援搜尋、排序與透過 GitHub PR 一鍵提交上架）、GitHub 或 Manifest 網址一鍵安裝，並隨工作區跨端同步。開發者可使用 `@edgeever/plugin-api` 擴充側邊欄、編輯器、任務查詢與 AI 能力（桌面端支援路由至本機 ACP Agent），或編寫純宣告式 JSON 主題包，詳情參閱[外掛開發文件](../plugin-development.zh-CN.md)與[官方外掛市集上架政策](../plugin-marketplace-policy.zh-CN.md)。
+Web 與桌面版內建官方外掛市集（支援搜尋、排序與透過 GitHub PR 一鍵提交社群開源外掛），同時支援從 GitHub 或 Manifest 網址一鍵安裝功能外掛與個人化主題，已安裝擴充與啟停狀態隨工作區在 Web 與桌面端自動同步（內建 `EdgeEver Tasks`、`EdgeEver AI Memory` 等官方外掛）。開發者可使用 `@edgeever/plugin-api` 擴充側邊欄、編輯器、任務查詢與 AI 能力（桌面端支援路由至本機 ACP Agent），或編寫純宣告式 JSON 主題包，詳情參閱[外掛開發文件](../plugin-development.zh-CN.md)與[官方外掛市集上架政策](../plugin-marketplace-policy.zh-CN.md)。
 
 ---
 
@@ -264,7 +274,7 @@ apps/desktop      Electron 桌面版殼層、preload bridge 與原生打包設�
 apps/site         Astro 官方網站，可獨立部署
 packages/client   Web 與行動端共享的 API Client
 packages/connectors
-                   外部連接器契約、註冊表與 Notion / 飛書文件 / IMAP 適配器
+                   開放外部連接器契約、註冊表與測試套件
 packages/image-host
                    第三方圖床上傳適配（CloudFlare ImgBed 等）
 packages/plugin-api
@@ -336,14 +346,13 @@ content_text      全文搜尋、摘要與快速索引使用
 
 **純靠用愛發電，哪天專案突然停止維護怎麼辦？**
 
-EdgeEver 的核心產品與自行託管能力將**始終保持 AGPL-3.0 開源免費，絕不回收或閹割已有功能，並永久支援原生資料無損遷出**。與此同時，為了支撐全平台用戶端（macOS、Windows、Linux、iOS、Android）的研發投入和生態演進，我們計畫後續透過**可選的官方託管雲服務**（面向不想折騰部署的使用者）以及**進階創作增值套件**（如多平台分發、高質感視覺與建站範本）建立健康的可持續收入，讓專案能夠走得更穩、更遠。
+EdgeEver 的核心產品與自行託管能力將**始終保持 AGPL-3.0 開源免費，絕不回收或閹割已有功能，並永久支援原生資料無損遷出**。與此同時，為了支撐全平台用戶端（Web、macOS、Windows、Linux、iOS、Android）與生態的長期全職投入，我們推出了**可選的 [EdgeEver 官方託管雲](https://edgeever.org/pricing/?ref=gh-readme-sponsor)**（未來還將提供多平台分發、高質感主題/範本等可選增值套件）。
 
-- [支持 EdgeEver](../sponsor.zh-CN.md) —— 透過微信支付或支付寶自願贊助
-- [贊助商與合作夥伴](../partners.zh-CN.md) —— 支持基礎設施、開發工具、服務或社群合作
+如果你希望專案走得更穩更遠，**選擇官方託管雲就是對開源主倉最直接、最可持續的支持**：
 
-### 付費 1v1 技術諮詢（可選）
-
-常規 Bug 回報、功能建議與通用部署問題，請優先在 [GitHub Issues](https://github.com/tianma-if/edgeever/issues) 回報。如果您或團隊需要 **1v1 專屬技術支援**（如私有化/團隊部署架構、大規模資料遷移、MCP / AI 工作流整合、外掛與二次開發指導等），可預約作者付費技術諮詢，收費標準為 **人民幣 ¥500 / 小時**（按排期預約，不含客製化程式碼開發交付）。如需預約，請加入微信 `m1245207870`（備註「技術諮詢」）或寄信至 [yingwaizhiying@gmail.com](mailto:yingwaizhiying@gmail.com) 說明背景與訴求。
+- **[EdgeEver 官方託管雲](https://app.edgeever.app/?ref=gh-readme-sponsor)** —— 開箱即用，省去一切部署與維運（單次年付，不自動續費）
+- **[自願贊助 EdgeEver](../sponsor.zh-CN.md)** —— 透過微信支付或支付寶一次性打賞支持
+- **[贊助商與合作夥伴](../partners.zh-CN.md)** —— 基礎設施、開發工具、服務或社群合作
 
 ## 致謝
 
@@ -363,6 +372,8 @@ EdgeEver 是一款完全獨立的開源筆記軟體，由個人和社群自主�
 
 EdgeEver 是自行託管軟體。除官方展示實例外，專案維護者不託管、控制或審核使用者內容。實例中儲存或展示的內容由使用者或實例營運者負責，不代表專案維護者的立場。
 
+第三方及社群外掛與主題由各自作者獨立開發和維護，與 EdgeEver 及專案維護者無隸屬關係。目錄收錄不構成官方背書或擔保，專案維護者不對其安全性、合法性及使用風險承擔責任，安裝或啟用前請自行核實來源。
+
 ## 貢獻者
 
 <!-- readme-contributors:start -->
@@ -373,41 +384,56 @@ EdgeEver 是自行託管軟體。除官方展示實例外，專案維護者不�
   <a href="https://github.com/yulei666"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/7358439?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@yulei666" /></a>
   <a href="https://github.com/thorufur"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/55167?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@thorufur" /></a>
   <a href="https://github.com/bhwa233"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/19898669?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@bhwa233" /></a>
-  <a href="https://github.com/jayhemnani9910"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/193022578?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@jayhemnani9910" /></a>
-  <a href="https://github.com/JeffordCong"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/223650196?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@JeffordCong" /></a>
-  <a href="https://github.com/springeye"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/1314740?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@springeye" /></a>
-  <a href="https://github.com/he-can"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/59432526?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@he-can" /></a>
+  <a href="https://github.com/wzdnzd"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/8565764?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@wzdnzd" /></a>
+  <a href="https://github.com/AdoShan"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/44154107?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@AdoShan" /></a>
+  <a href="https://github.com/iceyy-y"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/141817597?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@iceyy-y" /></a>
   <a href="https://github.com/arsaboo"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/18319734?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@arsaboo" /></a>
+  <a href="https://github.com/he-can"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/59432526?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@he-can" /></a>
+  <a href="https://github.com/springeye"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/1314740?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@springeye" /></a>
+  <a href="https://github.com/JeffordCong"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/223650196?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@JeffordCong" /></a>
+  <a href="https://github.com/jayhemnani9910"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/193022578?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@jayhemnani9910" /></a>
+  <a href="https://github.com/syunnrai123"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/103012239?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@syunnrai123" /></a>
+  <a href="https://github.com/hexwander"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/316436983?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@hexwander" /></a>
+  <a href="https://github.com/akang943578"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/17521632?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@akang943578" /></a>
   <a href="https://github.com/lacioris"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/115477797?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@lacioris" /></a>
   <a href="https://github.com/yu7777777777"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/191663242?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@yu7777777777" /></a>
   <a href="https://github.com/tankle0"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/63094764?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@tankle0" /></a>
   <a href="https://github.com/renduoduo0725"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/154854619?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@renduoduo0725" /></a>
-  <a href="https://github.com/MadlyFX"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/4896705?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@MadlyFX" /></a>
+  <a href="https://github.com/Claniel"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/63687337?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Claniel" /></a>
   <a href="https://github.com/alyyasser"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/16476111?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@alyyasser" /></a>
-  <a href="https://github.com/AdoShan"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/44154107?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@AdoShan" /></a>
+  <a href="https://github.com/MadlyFX"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/4896705?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@MadlyFX" /></a>
+  <a href="https://github.com/imanty"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/87907832?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@imanty" /></a>
   <a href="https://github.com/claude"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/81847?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@claude" /></a>
-  <a href="https://github.com/lovefawn"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/978876?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@lovefawn" /></a>
-  <a href="https://github.com/Shunamxiao"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/92215296?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Shunamxiao" /></a>
-  <a href="https://github.com/solider245"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/16922341?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@solider245" /></a>
-  <a href="https://github.com/qq2514568380"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/45842347?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@qq2514568380" /></a>
-  <a href="https://github.com/nzhdotme"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/9588882?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@nzhdotme" /></a>
-  <a href="https://github.com/mookim-eth"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/97934198?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@mookim-eth" /></a>
-  <a href="https://github.com/xinyang920"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/43229479?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@xinyang920" /></a>
-  <a href="https://github.com/imgdown"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/348032096?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@imgdown" /></a>
-  <a href="https://github.com/X77seven"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/171017641?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@X77seven" /></a>
-  <a href="https://github.com/geekqq"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/53326015?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@geekqq" /></a>
   <a href="https://github.com/Sergmay911"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/304439776?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Sergmay911" /></a>
+  <a href="https://github.com/geekqq"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/53326015?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@geekqq" /></a>
+  <a href="https://github.com/X77seven"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/171017641?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@X77seven" /></a>
+  <a href="https://github.com/firefly293"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/63930363?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@firefly293" /></a>
+  <a href="https://github.com/imgdown"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/348032096?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@imgdown" /></a>
+  <a href="https://github.com/joelmitz"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/249616623?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@joelmitz" /></a>
+  <a href="https://github.com/xinyang920"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/43229479?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@xinyang920" /></a>
+  <a href="https://github.com/mookim-eth"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/97934198?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@mookim-eth" /></a>
+  <a href="https://github.com/nzhdotme"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/9588882?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@nzhdotme" /></a>
+  <a href="https://github.com/qq2514568380"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/45842347?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@qq2514568380" /></a>
+  <a href="https://github.com/solider245"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/16922341?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@solider245" /></a>
+  <a href="https://github.com/TMGT"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/20476177?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@TMGT" /></a>
+  <a href="https://github.com/Shunamxiao"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/92215296?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Shunamxiao" /></a>
+  <a href="https://github.com/lovefawn"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/978876?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@lovefawn" /></a>
   <a href="https://github.com/Golden007-prog"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/140976895?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Golden007-prog" /></a>
   <a href="https://github.com/anhnt256"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/19179293?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@anhnt256" /></a>
+  <a href="https://github.com/moamen-ui"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/23304602?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@moamen-ui" /></a>
   <a href="https://github.com/kvlshah"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/41369518?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@kvlshah" /></a>
   <a href="https://github.com/jingcjie"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/24523017?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@jingcjie" /></a>
-  <a href="https://github.com/akang943578"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/17521632?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@akang943578" /></a>
+  <a href="https://github.com/Jeffropz"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/105774032?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Jeffropz" /></a>
+  <a href="https://github.com/Malekabokhatwa"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/109158568?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Malekabokhatwa" /></a>
   <a href="https://github.com/pingshengyanyuren-a11y"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/246292871?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@pingshengyanyuren-a11y" /></a>
+  <a href="https://github.com/xfurqan0"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/177330917?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@xfurqan0" /></a>
   <a href="https://github.com/0xfelixli"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/81979996?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@0xfelixli" /></a>
+  <a href="https://github.com/Duskva"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/279686658?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Duskva" /></a>
   <a href="https://github.com/flipcyde101"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/169501444?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@flipcyde101" /></a>
   <a href="https://github.com/DavidPivert"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/61420909?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@DavidPivert" /></a>
   <a href="https://github.com/Z-DDV"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/122068983?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Z-DDV" /></a>
   <a href="https://github.com/CottonChou"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/17818375?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@CottonChou" /></a>
+  <a href="https://github.com/Bivectorfoil"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/25241304?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Bivectorfoil" /></a>
   <a href="https://github.com/tankle0613-creator"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/248853858?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@tankle0613-creator" /></a>
   <a href="https://github.com/Crowszzz"><img src="https://images.weserv.nl/?url=https://avatars.githubusercontent.com/u/75199133?v=4&h=96&w=96&fit=cover&mask=circle&maxage=7d" width="48" height="48" alt="@Crowszzz" /></a>
 </p>

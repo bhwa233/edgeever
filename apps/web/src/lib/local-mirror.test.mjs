@@ -17,7 +17,9 @@ const {
   listLocalMemos,
   putLocalTemplate,
   putLocalMemo,
+  putSyncedMemoUpdate,
   putLocalMemoUpdate,
+  deleteLocalMemo,
   applyLocalTagRename,
   applyLocalMemoMove,
   applyLocalMemoPin,
@@ -358,6 +360,20 @@ describe("local mirror", () => {
       else if (sort === "title-desc") expect(restIds).toEqual([zulu.id, alpha.id]);
       else expect(restIds.sort()).toEqual([alpha.id, zulu.id].sort());
     }
+  });
+
+  test("a late update acknowledgement cannot resurrect a soft-deleted or permanently deleted memo", async () => {
+    const scope = createLocalDataScope("https://notes.example.org", "user-1");
+    const memo = await createLocalMemo(scope, { notebookId: "inbox", title: "Original" });
+    const response = { ...memo, title: "Server acknowledgement", revision: 1 };
+    expect(await putSyncedMemoUpdate(scope, response)).toBe(true);
+    expect(await getLocalMemo(scope, memo.id)).toMatchObject({ title: response.title, revision: 1 });
+    await deleteLocalMemo(scope, memo.id);
+    expect(await putSyncedMemoUpdate(scope, response)).toBe(false);
+    expect(await getLocalMemo(scope, memo.id)).toMatchObject({ isDeleted: true });
+    await deleteLocalMemo(scope, memo.id, true);
+    expect(await putSyncedMemoUpdate(scope, response)).toBe(false);
+    expect(await getLocalMemo(scope, memo.id)).toBeNull();
   });
 
   test("updates local content and preserves the memo identity", async () => {
@@ -840,5 +856,48 @@ describe("local mirror", () => {
     expect(isLocalMemoId("local_123")).toBe(true);
     expect(isLocalMemoId("memo_local_456")).toBe(true);
     expect(isLocalMemoId("memo_durable_789")).toBe(false);
+  });
+
+  test("ranks title hits before pinned or newer body matches in local mirror search", async () => {
+    const scope = createLocalDataScope("https://notes.example.org", "user-rank");
+    const put = (id, title, body, updatedAt, isPinned = false) =>
+      putLocalMemo(scope, {
+        id,
+        notebookId: "nb-1",
+        title,
+        excerpt: "",
+        tags: [],
+        isPinned,
+        isArchived: false,
+        isDeleted: false,
+        revision: 1,
+        createdAt: updatedAt,
+        updatedAt,
+        deletedAt: null,
+        contentJson: null,
+        contentMarkdown: body,
+        contentText: body,
+        contentHash: `hash-${id}`,
+        sourceMemoIds: [],
+        mergeSourceCount: 0,
+        mergedIntoMemoId: null,
+      });
+
+    await put("body-pinned", "周会备忘", "会后整理谷歌密码清单", "2026-05-05T00:00:00.000Z", true);
+    await put("untitled-body", "", "谷歌密码在这里", "2026-05-04T00:00:00.000Z", false);
+    await put("token-title", "谷歌账号与密码", "内容", "2026-05-01T00:00:00.000Z", false);
+    await put("substring-title", "重要谷歌密码", "内容", "2026-05-02T00:00:00.000Z", false);
+    await put("prefix-title", "谷歌密码本", "内容", "2026-05-03T00:00:00.000Z", false);
+    await put("exact-title", "谷歌密码", "内容", "2026-05-01T00:00:00.000Z", false);
+
+    const res = await listLocalMemos(scope, { q: "谷歌密码", limit: 20 });
+    expect(res.memos.map((memo) => memo.id)).toEqual([
+      "exact-title",
+      "prefix-title",
+      "substring-title",
+      "token-title",
+      "body-pinned",
+      "untitled-body",
+    ]);
   });
 });

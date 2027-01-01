@@ -79,6 +79,7 @@ export {
 };
 
 const HANDSHAKE_TIMEOUT_MS = 20_000;
+const PROMPT_HANDSHAKE_TIMEOUT_MS = 45_000;
 const WARM_SESSION_LIMIT = 2;
 const WARM_IDLE_MS = 10 * 60_000;
 const WARM_CANCEL_GRACE_MS = 5_000;
@@ -96,6 +97,7 @@ export function createAcpHostRuntime(options = {}) {
   });
   const version = options.clientVersion ?? clientVersion();
   const handshakeTimeoutMs = options.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+  const promptHandshakeTimeoutMs = options.promptHandshakeTimeoutMs ?? options.handshakeTimeoutMs ?? PROMPT_HANDSHAKE_TIMEOUT_MS;
   const authenticationTimeoutMs = options.authenticationTimeoutMs ?? 5 * 60_000;
   const commandDeps = options;
   const manager = options.adapterManager ?? (options.adapterStore ? createAcpAdapterManager({ root: options.adapterStore, executablePath: options.executablePath, fetchImpl: options.adapterFetchImpl }) : null);
@@ -225,6 +227,9 @@ export function createAcpHostRuntime(options = {}) {
     }
     return input.sessionKey;
   };
+  const oneShotSessionMeta = (adapterId, ephemeral) => (
+    ephemeral && adapterId === "codex" ? { codex: { ephemeral: true } } : null
+  );
   const commandFingerprint = (command) => (
     typeof command === "string" ? command : `${command?.command ?? ""}\0${(command?.args ?? []).join("\0")}`
   );
@@ -285,7 +290,7 @@ export function createAcpHostRuntime(options = {}) {
             ...spec.latestStatus?.(),
             ...(nextConfig.length ? { configOptions: nextConfig } : {}),
           }),
-        ));
+        ), promptHandshakeTimeoutMs);
         spec.rememberPromptStatus({
           state: "available",
           authMethods: connected.authMethods,
@@ -532,6 +537,8 @@ export function createAcpHostRuntime(options = {}) {
       // OpenCode accepts stdio MCP servers over ACP (verified against v2.4.4).
       const wantsNotes = Boolean(options.mcpAccess) && input.noteAccess !== false && input.adapterId !== "openClaw";
       const allowPermissions = input.allowPermissions !== false;
+      const ephemeral = !sessionKey && input.ephemeral !== false;
+      const sessionMeta = oneShotSessionMeta(input.adapterId, ephemeral);
       let access = null;
       if (wantsNotes) {
         try {
@@ -626,8 +633,8 @@ export function createAcpHostRuntime(options = {}) {
           connected = await withHandshakeTimeout((signal) => connect(
             resolved.command, () => spawnedRequest.id, sink, signal, undefined,
             mcpBridge ? [mcpServerFor(mcpBridge)] : [], allowPermissions, null, accountCheck,
-            null, configValues,
-          ));
+            null, configValues, null, sessionMeta,
+          ), promptHandshakeTimeoutMs);
           rememberPromptStatus({
             state: "available",
             authMethods: connected.authMethods,

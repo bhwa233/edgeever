@@ -11,7 +11,7 @@ extension MemoDetailView {
     func exportMemoImage(
         _ memo: MemoDetail,
         format: String,
-        theme: String = "mint",
+        theme: String = "glass",
         fontStyle: String = "auto",
         fontSize: String = "lg",
         cardWidth: String = "wide",
@@ -212,15 +212,9 @@ struct MemoImageShareOptionsSheet: View {
                             preferences.noteImageShare = share
                         }
                     )) {
-                        Text(preferences.t("透明", en: "Glass", pl: "Szkło")).tag("glass")
-                        Text(preferences.t("金句", en: "Quote", pl: "Cytat")).tag("quote")
-                        Text(preferences.t("书摘", en: "Book excerpt", pl: "Fragment książki")).tag("book")
-                        Text(preferences.t("备忘录", en: "Memo", pl: "Notatka")).tag("memo")
-                        Text(preferences.t("便当", en: "Bento", pl: "Bento")).tag("bento")
-                        Text(preferences.t("黑日", en: "Black Sun", pl: "Czarne słońce")).tag("black-sun")
-                        Text(preferences.t("框界", en: "Frame", pl: "Ramka")).tag("frame")
-                        Text(preferences.t("手写", en: "Handwritten", pl: "Pismo odręczne")).tag("handwritten")
-                        Text(preferences.t("代码", en: "Code", pl: "Kod")).tag("code")
+                        ForEach(NoteImageSharePreferences.selectableTemplates(includePro: false), id: \.id) { template in
+                            Text(templateLabel(for: template.id)).tag(template.id)
+                        }
                     }
                     .pickerStyle(.menu)
                 }
@@ -262,10 +256,15 @@ struct MemoImageShareOptionsSheet: View {
                 }
                 Section(preferences.t("显示内容", en: "Content elements", pl: "Elementy treści")) {
                     Toggle(preferences.t("笔记标题", en: "Note title", pl: "Tytuł notatki"), isOn: $preferences.noteImageShare.showTitle)
+                        .tint(AppTheme.switchTint)
                     Toggle(preferences.t("笔记本", en: "Notebook", pl: "Notatnik"), isOn: $preferences.noteImageShare.showNotebook)
+                        .tint(AppTheme.switchTint)
                     Toggle(preferences.t("标签", en: "Tags", pl: "Tagi"), isOn: $preferences.noteImageShare.showTags)
+                        .tint(AppTheme.switchTint)
                     Toggle(preferences.t("更新时间", en: "Updated time", pl: "Czas aktualizacji"), isOn: $preferences.noteImageShare.showUpdatedAt)
+                        .tint(AppTheme.switchTint)
                     Toggle(preferences.t("EdgeEver 品牌标识", en: "EdgeEver branding", pl: "Oznaczenie EdgeEver"), isOn: $preferences.noteImageShare.showBranding)
+                        .tint(AppTheme.switchTint)
                 }
                 Section(preferences.t("图片格式", en: "Image format", pl: "Format obrazu")) {
                     Picker(preferences.t("图片格式", en: "Image format", pl: "Format obrazu"), selection: $preferences.noteImageShare.format) {
@@ -286,6 +285,19 @@ struct MemoImageShareOptionsSheet: View {
                         .disabled(!canGenerate)
                 }
             }
+        }
+        .preferredColorScheme(preferences.colorScheme)
+    }
+
+    private func templateLabel(for id: String) -> String {
+        switch id {
+        case "glass": return preferences.t("透明", en: "Glass", pl: "Szkło")
+        case "quote": return preferences.t("金句", en: "Quote", pl: "Cytat")
+        case "book": return preferences.t("书摘", en: "Book excerpt", pl: "Fragment książki")
+        case "memo": return preferences.t("备忘录", en: "Memo", pl: "Notatka")
+        case "black-sun": return preferences.t("黑日", en: "Black Sun", pl: "Czarne słońce")
+        case "code": return preferences.t("代码", en: "Code", pl: "Kod")
+        default: return id
         }
     }
 }
@@ -356,15 +368,16 @@ struct MemoImageExportPreviewView: View {
                     previewButton(preferences.t("保存图片", en: "Save", pl: "Zapisz"), systemImage: "square.and.arrow.down", action: onSave)
                     Button(action: onShare) {
                         Label(preferences.t("系统分享", en: "Share", pl: "Udostępnij"), systemImage: "square.and.arrow.up")
+                            .foregroundStyle(AppTheme.primaryActionText)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 22 / 255, green: 160 / 255, blue: 110 / 255))
+                    .tint(AppTheme.charcoalAction)
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .padding(12)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(AppTheme.background)
             .navigationTitle(preferences.t("图片预览", en: "Image Preview", pl: "Podgląd obrazu"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -373,15 +386,16 @@ struct MemoImageExportPreviewView: View {
                 }
             }
         }
+        .preferredColorScheme(preferences.colorScheme)
     }
 
     private func warning(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 13))
-            .foregroundStyle(Color.orange)
+            .foregroundStyle(AppTheme.warningText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .background(AppTheme.warningSurface, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func previewButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {

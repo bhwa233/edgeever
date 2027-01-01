@@ -361,6 +361,39 @@ describe("diagram editor canvas surface", () => {
     expect(globalStyles).toContain('[data-diagram-kind="architecture"] .x6-port-body');
   });
 
+  test("supports manual resizing of architecture components and boundaries while keeping ports accessible", () => {
+    expect(source).toContain("new Transform({");
+    expect(source).toContain('orthogonal: (node) => node.getData<NodeData>()?.shape === "boundary"');
+    expect(source).toContain("clampArchitectureBoundaryRect");
+    expect(source).toContain('graph.on("node:resizing"');
+    expect(source).toContain('graph.on("node:resized"');
+    expect(source).toContain('data-node-editing={nodeEditor ? "true" : undefined}');
+    expect(globalStyles).toContain(".x6-widget-transform-resize");
+  });
+
+  test("supports manual boundary embedding on drag and explicit boundary assignment in toolbar", () => {
+    expect(source).toContain("findArchitectureContainingBoundary");
+    expect(source).toContain("clampNodeInsideArchitectureBoundary");
+    expect(source).toContain('graph.on("node:change:parent"');
+    expect(source).toContain('graph.on("node:embedded"');
+    expect(source).toContain("assignSelectedParentBoundary");
+    expect(source).toContain('t("diagram.boundaryMembership")');
+    expect(source).toContain('t("diagram.detachFromBoundary")');
+  });
+
+  test("provides edge style, alignment, custom color, and multi-shape grouping tools in toolbar", () => {
+    expect(source).toContain("updateSelectedEdgeStyle");
+    expect(source).toContain('t("diagram.edgeKind")');
+    expect(source).toContain('t("diagram.edgeBidirectional")');
+    expect(source).toContain("alignSelectedNodes");
+    expect(source).toContain("distributeSelectedNodes");
+    expect(source).toContain("updateSelectedNodesColor");
+    expect(source).toContain("ARCHITECTURE_NODE_COLOR_PRESETS");
+    expect(source).toContain("groupSelectedNodes");
+    expect(source).toContain("ungroupSelectedNodes");
+    expect(source).toContain('graph.on("node:change:position"');
+  });
+
   test("organizes architecture resources in a searchable category library", () => {
     expect(source).toContain("ARCHITECTURE_LIBRARY_CATEGORIES");
     expect(source).toContain('onPointerEnter={() => setOpen(true)}');
@@ -389,7 +422,7 @@ describe("diagram editor canvas surface", () => {
     expect(source).toContain('options.label ??');
     expect(source).toContain('resourceIcon: architectureResourceIcon(item)');
     expect(source).toContain('...(data?.resourceIcon ? { resourceIcon: data.resourceIcon } : {})');
-    expect(source).toContain('architectureNodeVisual(node.shape, appearance, size, node.resourceIcon)');
+    expect(source).toContain('architectureNodeVisual(node.shape, appearance, size, node.resourceIcon, node.color)');
     expect(source).toContain('labelKey: "diagram.architectureResources.gpu"');
     expect(source).toContain('labelKey: "diagram.architectureResources.cpu"');
     expect(source).toContain('labelKey: "diagram.architectureResources.memory"');
@@ -475,6 +508,13 @@ describe("diagram editor canvas surface", () => {
     expect(source).toContain("removeFlowDraftEdge");
     expect(source).toContain('addEventListener("pointerdown", handleFlowPointerDown, true)');
     expect(source).toContain('addEventListener("pointerup", handleFlowPointerUp, true)');
+    expect(source).toContain("edgeConnectHandledSeq += 1");
+    expect(source).toContain("edgeConnectHandledSeq !== seqAtPointerUp");
+    expect(source).toContain("setFlowConnectingPortsVisible(graph");
+    expect(source).toContain("restoreSelectedFlowPorts()");
+    expect(source).toContain("graph.localToClient(point)");
+    expect(overlaysSource).toContain("focus({ preventScroll: true })");
+    expect(overlaysSource).not.toContain("<Button autoFocus");
     expect(source).toContain("graph.clientToLocal(clientPoint)");
     expect(source).toContain('graph.startBatch("quick-create")');
   });

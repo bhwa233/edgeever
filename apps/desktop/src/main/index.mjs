@@ -11,6 +11,9 @@ import { DESKTOP_APP_SCHEME } from "./app-protocol.mjs";
 import { createDesktopConnectorExecutor } from "./connector-executor.mjs";
 import { desktopDialogCopy, formatDesktopCopy } from "./desktop-copy.mjs";
 import { createDesktopDiagnosticsRuntime } from "./desktop-diagnostics-runtime.mjs";
+import { createDesktopTelemetryReporter } from "./desktop-telemetry.mjs";
+import { resourceRequestHeaders } from "./resource-request.mjs";
+import { credentialForUrl } from "./session-credential.mjs";
 import { createDesktopShellMenuController } from "./desktop-shell-menu.mjs";
 import { createDesktopUpdateController } from "./desktop-update-controller.mjs";
 import { isSupportedAssociatedFile } from "./file-association.mjs";
@@ -23,6 +26,7 @@ import {
   shouldStartHidden,
 } from "./login-item.mjs";
 import { registerDesktopMainIpc } from "./main-ipc-handlers.mjs";
+import { registerResourceDownloadMtime } from "./resource-download-mtime.mjs";
 import {
   applyMacDockIcon,
   confirmMacInstallation as confirmMacInstallationHelper,
@@ -41,6 +45,7 @@ import { createUpdateNetworkDiagnostics } from "./update-network-diagnostics.mjs
 import { normalizeUpdateProgress } from "./update-progress.mjs";
 import { userDataDirectoryFromArguments } from "./user-data-directory.mjs";
 import { shouldQuitAfterAllWindowsClosed } from "./window-lifecycle.mjs";
+import { createAgentSessionScanner } from "./agent-sessions.mjs";
 import { createWindowMaterialController } from "./window-material.mjs";
 import { showWindow } from "./window-visibility.mjs";
 import { registerWindowsShareMenu } from "./windows-share-menu.mjs";
@@ -153,6 +158,10 @@ const windowMaterialController = createWindowMaterialController({
   osRelease: osRelease(),
   nativeTheme,
   getMainWindow: () => windowsController.getMainWindow(),
+  writeDiagnostic,
+});
+
+const agentSessionScanner = createAgentSessionScanner({
   writeDiagnostic,
 });
 
@@ -476,9 +485,30 @@ const startApplication = async () => {
   }));
   sidecarAndStorage.registerDesktopAppProtocol();
   sidecarAndStorage.registerResourceProtocol();
+  registerResourceDownloadMtime(session.defaultSession, {
+    getStagedResourceDirectory: sidecarAndStorage.stagedResourceDirectory,
+    getResourceCacheDirectory: sidecarAndStorage.resourceCacheDirectory,
+    getIntegrity: (resourceId) => sidecarAndStorage.getSidecar()?.request("resource.integrity", { resourceId }),
+    getApiBaseUrl: () => sidecarAndStorage.getConfiguredApiBaseUrl(),
+    getRequestHeaders: async (sourceUrl) => {
+      const sessionToken = credentialForUrl(
+        sidecarAndStorage.getDesktopSessionToken(),
+        sidecarAndStorage.getDesktopSessionTokenOrigin(),
+        sourceUrl,
+      );
+      const cookies = await session.defaultSession.cookies.get({ url: sourceUrl });
+      return resourceRequestHeaders({ cookies, sessionToken });
+    },
+    fetch: (url, init) => net.fetch(url, init),
+  });
   await sidecarAndStorage.preparePackagedRendererOrigin();
   const initialSidecar = await sidecarAndStorage.startSidecar();
-  if (!initialSidecar) throw new Error("EdgeEver sidecar is unavailable");
+  if (!initialSidecar) {
+    throw Object.assign(new Error("EdgeEver sidecar is unavailable"), {
+      sidecarMissing: true,
+      sidecarPath: sidecarAndStorage.sidecarPath,
+    });
+  }
   await initialSidecar.waitUntilReady();
   void writeDiagnostic("sidecar.ready", { scope: sidecarAndStorage.getSidecarScopeKey() });
   shellMenuController.createTray();
@@ -567,6 +597,7 @@ const startApplication = async () => {
     loginItems,
     getMenuBarPreferences: () => menuBarPreferences,
     windowMaterialController,
+    agentSessionScanner,
     getRecoveredAfterAbnormalExit: () => recoveredAfterAbnormalExit,
     flushPendingScheduledTaskRuns,
     desktopRuntimeSystemInfo,
@@ -595,14 +626,31 @@ const startApplication = async () => {
     exePath: process.execPath,
     locale: app.getLocale(),
     execFile,
+    writeShortcutLink: (shortcutPath, operation, options) => shell.writeShortcutLink(shortcutPath, operation, options),
   }).then((result) => {
-    if (result.registered) void writeDiagnostic("windows-share-menu.registered");
+    if (result.registered) {
+      void writeDiagnostic("windows-share-menu.registered", { sendToRegistered: result.sendToRegistered });
+    }
   }).catch((error) => {
     void writeDiagnostic("windows-share-menu.register-failed", {
       message: error instanceof Error ? error.message : String(error),
     });
   });
   configureAutoUpdater();
+  createDesktopTelemetryReporter({
+    app,
+    getConfiguredApiBaseUrl: () => sidecarAndStorage.getConfiguredApiBaseUrl(),
+    getRequestHeadersForOrigin: async (origin) => {
+      const healthUrl = `${origin}/api/health`;
+      const sessionToken = credentialForUrl(
+        sidecarAndStorage.getDesktopSessionToken(),
+        sidecarAndStorage.getDesktopSessionTokenOrigin(),
+        healthUrl,
+      );
+      const cookies = await session.defaultSession.cookies.get({ url: healthUrl }).catch(() => []);
+      return resourceRequestHeaders({ cookies, sessionToken });
+    },
+  }).start();
   windowsController.handleOpenTarget(process.argv);
   windowsController.markProtocolUrlsReady();
   if (process.platform === "darwin" && app.isPackaged) {

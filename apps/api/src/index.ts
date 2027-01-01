@@ -1,7 +1,8 @@
+import { migratePlaintextApiTokensBatch } from "./api-token-encryption";
 import { backfillMemoTitleFeed } from "./memo-title-backfill";
+import { getHealthTelemetryDescriptor } from "./instance-telemetry";
 import { D1_MIGRATION_DAILY_ALLOWANCE, runOnlineTableMigration } from "./table-storage-migration";
 import { readSharedMemoMarkdown } from "./table-memo-storage";
-import { servePublicDemoRequest } from "./public-demo-page";
 import { isEdgeEverAppPath } from "./app-paths";
 import { isDatabaseDailyQuotaError, isTableMigrationPausedError } from "./database-errors";
 import {
@@ -65,6 +66,14 @@ import {
   unauthorized,
 } from "./http-errors";
 import { clampNumber } from "./entity-utils";
+import {
+  getCloudDisplayName,
+  getPublicShareOrigin,
+  getPublicShareReportUrl,
+  isInstanceReadOnly,
+  isManagedCloudEdition,
+  isPublicSharingEnabled,
+} from "./instance-policy";
 import { acquireMaintenanceLease } from "./maintenance-lease";
 import {
   backfillSearchDocumentsBatch,
@@ -77,6 +86,7 @@ import { registerTagRoutes } from "./tag-routes";
 import { registerTemplateRoutes } from "./template-routes";
 import { registerAuthRoutes } from "./auth-routes";
 import { registerApiTokenRoutes } from "./api-token-routes";
+import { registerMcpOAuthRoutes } from "./mcp-oauth-routes";
 import { registerObjectStorageRoutes } from "./object-storage-routes";
 import { registerAiRoutes } from "./ai-routes";
 import { registerPluginCapabilityRoutes } from "./plugin-capability-routes";
@@ -169,6 +179,10 @@ const applyApiCors = (allowHeaders: string[], allowMethods: string[], exposeHead
     credentials: true,
   });
   return async (c: AppContext, next: () => Promise<void>) => {
+    if (c.req.path === "/api/v1/oauth/token" || c.req.path === "/api/v1/oauth/revoke") {
+      await next();
+      return;
+    }
     if (c.req.method === "OPTIONS") {
       return preflight(c, next);
     }
@@ -260,7 +274,10 @@ app.get("/api/health", async (c) => {
     return authNotConfigured(c);
   }
 
-  if (!c.env.storage.resources) {
+  // 外部 S3 配置启用时同样视为对象存储就绪：无 R2 绑定的部署
+  // （如 Backblaze B2）附件走 S3，不应被健康检查误报 503。
+  const objectStorageProvider = await getActiveObjectStorageProvider(c.env);
+  if (!c.env.storage.resources && objectStorageProvider !== "s3") {
     return c.json(
       {
         error: {
@@ -274,14 +291,27 @@ app.get("/api/health", async (c) => {
 
   const runtime = c.env.EDGE_EVER_RUNTIME ?? "cloudflare-workers";
   const { migration, supportsV4 } = await getAppliedMigration(c.env);
+  const telemetryDescriptor = await getHealthTelemetryDescriptor(c.env);
+  const cloudName = getCloudDisplayName(c.env);
 
   return c.json({
     ok: true,
     name: "edgeever",
+    ...(isManagedCloudEdition(c.env)
+      ? {
+          edition: "cloud",
+          ...(cloudName ? { cloudName } : {}),
+        }
+      : {}),
     tableSchemaVersion: supportsV4 ? TABLE_ENGINE_SCHEMA_VERSION : 3,
     tableViewLayouts: [...TABLE_VIEW_SUPPORTED_LAYOUTS],
     tableCapabilities: [...TABLE_SUPPORTED_CAPABILITIES],
     runtime,
+    deploymentRuntime: telemetryDescriptor.deploymentRuntime,
+    serverVersion: telemetryDescriptor.serverVersion,
+    ...(telemetryDescriptor.telemetryInstanceId
+      ? { telemetryInstanceId: telemetryDescriptor.telemetryInstanceId }
+      : {}),
     ...(runtime === "self-hosted-bun"
       ? {
           containerImageSource: resolveContainerImageSource(c.env.EDGE_EVER_CONTAINER_IMAGE),
@@ -297,7 +327,7 @@ app.get("/api/health", async (c) => {
       database: c.env.storage.diagnostics.database,
       resources: c.env.storage.diagnostics.resources,
     },
-    objectStorageProvider: await getActiveObjectStorageProvider(c.env),
+    objectStorageProvider,
   });
 });
 
@@ -331,8 +361,38 @@ registerUserRoutes(app, {
   getInstanceUser: (...args) => getInstanceUser(...args),
 });
 
+// Global read-only mode guard: preserves sign-in/sign-out, reads, search, and
+// full ZIP/JSON/Markdown exports while rejecting all business mutations.
+const READ_ONLY_ALLOWED_MUTATION_PATHS = new Set([
+  "/api/v1/auth/login",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/totp/verify",
+]);
+
 app.use("/api/v1/*", async (c, next) => {
-  if (c.req.path.startsWith("/api/v1/auth/")) {
+  if (
+    isInstanceReadOnly(c.env)
+    && c.req.method !== "GET"
+    && c.req.method !== "HEAD"
+    && c.req.method !== "OPTIONS"
+    && !READ_ONLY_ALLOWED_MUTATION_PATHS.has(c.req.path)
+  ) {
+    return apiError(
+      c,
+      "instance_read_only",
+      "This instance is in read-only mode. You can still browse and export your data.",
+      403,
+    );
+  }
+  await next();
+});
+
+app.use("/api/v1/*", async (c, next) => {
+  if (
+    c.req.path.startsWith("/api/v1/auth/")
+    || c.req.path === "/api/v1/oauth/token"
+    || c.req.path === "/api/v1/oauth/revoke"
+  ) {
     await next();
     return;
   }
@@ -395,6 +455,9 @@ registerAiPromptRoutes(app, {
 });
 
 registerApiTokenRoutes(app, {
+  sha256: (...args) => sha256(...args),
+});
+registerMcpOAuthRoutes(app, {
   sha256: (...args) => sha256(...args),
 });
 registerNotebookRoutes(app, async (env) => {
@@ -545,39 +608,43 @@ export const fetchEdgeEverApp = async (
 
 const worker = {
   async fetch(request: Request, env: WorkerBindings, ctx: ExecutionContext) {
-    return servePublicDemoRequest(request, async () => {
-      const { pathname } = new URL(request.url);
-      const loadAppShell = () => env.ASSETS.fetch(new Request(new URL("/", request.url), { method: "GET" }));
-      if (isNotebookSitePagePath(pathname)) {
-        return (await renderNotebookSitePage(request, createCloudflareStorageAdapter(env).db, loadAppShell, { demoMode: isDemoModeEnabled(env.EDGE_EVER_DEMO_MODE) }))!;
+    const { pathname } = new URL(request.url);
+    const loadAppShell = () => env.ASSETS.fetch(new Request(new URL("/", request.url), { method: "GET" }));
+    const sharePageOptions = {
+      demoMode: isDemoModeEnabled(env.EDGE_EVER_DEMO_MODE),
+      publicShareOrigin: getPublicShareOrigin(env),
+      publicSharingEnabled: isPublicSharingEnabled(env),
+      reportAbuseUrl: getPublicShareReportUrl(env),
+    };
+    if (isNotebookSitePagePath(pathname)) {
+      return (await renderNotebookSitePage(request, createCloudflareStorageAdapter(env).db, loadAppShell, sharePageOptions))!;
+    }
+    // `/share/*` runs the worker first. Unknown share paths still fall through
+    // to the asset shell so a typo does not become a JSON 404.
+    if (pathname.startsWith("/share/")) {
+      if (isPublicMemoSharePagePath(pathname)) {
+        const page = await renderPublicMemoSharePage(
+          request,
+          createCloudflareStorageAdapter(env).db,
+          loadAppShell,
+          readSharedMemoMarkdown,
+          sharePageOptions,
+        );
+        if (page) return page;
       }
-      // `/share/*` runs the worker first. Unknown share paths still fall through
-      // to the asset shell so a typo does not become a JSON 404.
-      if (pathname.startsWith("/share/")) {
-        if (isPublicMemoSharePagePath(pathname)) {
-          const page = await renderPublicMemoSharePage(
-            request,
-            createCloudflareStorageAdapter(env).db,
-            loadAppShell,
-            readSharedMemoMarkdown,
-            { demoMode: isDemoModeEnabled(env.EDGE_EVER_DEMO_MODE) },
-          );
-          if (page) return page;
-        }
-        return env.ASSETS.fetch(request);
-      }
-      if (!isEdgeEverAppPath(pathname) && pathname !== "/__scheduled") {
-        return env.ASSETS.fetch(request);
-      }
-      return fetchEdgeEverApp(request, {
-        ...env,
-        ...(env.POSTER_RENDER_EVENTS && createCloudflarePosterRenderEvents(env.POSTER_RENDER_EVENTS)),
-        storage: createCloudflareStorageAdapter(env),
-        deploymentVersionCreatedAt: env.CF_VERSION_METADATA?.timestamp,
-        // workerd's default Internet egress checks resolved addresses against its public-only network policy.
-        publicNetworkFetch: (url, init) => fetch(url, init),
-      }, ctx);
-    });
+      return env.ASSETS.fetch(request);
+    }
+    if (!isEdgeEverAppPath(pathname) && pathname !== "/__scheduled") {
+      return env.ASSETS.fetch(request);
+    }
+    return fetchEdgeEverApp(request, {
+      ...env,
+      ...(env.POSTER_RENDER_EVENTS && createCloudflarePosterRenderEvents(env.POSTER_RENDER_EVENTS)),
+      storage: createCloudflareStorageAdapter(env),
+      deploymentVersionCreatedAt: env.CF_VERSION_METADATA?.timestamp,
+      // workerd's default Internet egress checks resolved addresses against its public-only network policy.
+      publicNetworkFetch: (url, init) => fetch(url, init),
+    }, ctx);
   },
   async scheduled(controller: ScheduledController, env: WorkerBindings, ctx: ExecutionContext) {
     const runtimeEnv = {
@@ -588,6 +655,9 @@ const worker = {
     if (controller.cron === "*/5 * * * *") {
       ctx.waitUntil(runOnlineTableMigration(runtimeEnv.storage.db, 4, D1_MIGRATION_DAILY_ALLOWANCE));
       ctx.waitUntil(backfillMemoTitleFeed(runtimeEnv.storage.db));
+      ctx.waitUntil(migratePlaintextApiTokensBatch(runtimeEnv.storage.db, runtimeEnv).catch((error) => {
+        console.warn("[api-tokens] scheduled plaintext token migration failed", error);
+      }));
       ctx.waitUntil(backfillSearchDocumentsBatch(runtimeEnv.storage.db).catch((error) => {
         console.warn("[search] scheduled segmentation backfill failed", error);
       }));

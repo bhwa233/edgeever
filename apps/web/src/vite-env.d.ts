@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-/// <reference types="vite-plugin-pwa/client" />
 
 declare const __EDGEEVER_BUILD_ID__: string;
 declare const __EDGEEVER_BUILD_LABEL__: string;
@@ -85,6 +84,7 @@ interface EdgeEverDesktopBridge {
   backup<A extends keyof import("@edgeever/shared").DesktopBackupActions>(action: A, input?: import("@edgeever/shared").DesktopBackupActions[A]["input"]): Promise<import("@edgeever/shared").DesktopBackupActions[A]["output"]>;
   onBackupStatus(callback: (status: import("@edgeever/shared").DesktopBackupStatus | null) => void): () => void;
   isAvailable: boolean;
+  platform?: string;
   canClearLocalData: boolean;
   recoveredAfterAbnormalExit: boolean;
   apiBaseUrl: string;
@@ -97,6 +97,15 @@ interface EdgeEverDesktopBridge {
   readClipboard?(): Promise<{ html: string; text: string; images: Uint8Array[] }>;
   setSessionToken(value: string): Promise<{ stored: boolean }>;
   clearSessionToken(): Promise<{ stored: false }>;
+  startCloudOAuth?(input?: {
+    provider?: "google" | "apple" | "github";
+    locale?: string;
+  }): Promise<
+    | { ok: true; instanceUrl: string; sessionToken: string }
+    | { ok: false; code: string; message?: string }
+  >;
+  reopenCloudOAuth?(): Promise<{ ok: boolean }>;
+  cancelCloudOAuth?(): Promise<{ ok: boolean }>;
   testPicGoConnection(input: { endpoint: string; serverKey?: string }): Promise<boolean>;
   uploadPicGoImage(input: {
     endpoint: string; serverKey?: string; bytes: Uint8Array; filename: string; mimeType: string;
@@ -174,6 +183,10 @@ interface EdgeEverDesktopBridge {
     transparentBackground?: boolean;
     appearance?: "light" | "dark";
   } | null): Promise<import("@edgeever/plugin-api").PluginWindowMaterialResult>;
+  listAgentSessionSources?(): Promise<import("@edgeever/plugin-api").PluginAgentSessionSourceStatus[]>;
+  scanAgentSessions?(
+    input?: import("@edgeever/plugin-api").PluginAgentSessionScanInput,
+  ): Promise<import("@edgeever/plugin-api").PluginAgentSessionScanResult>;
   captureGlobalShortcut(capturing: boolean): Promise<boolean>;
   setAccountScope(accountId: string | null): Promise<{ ready: true; scope: string }>;
   updateStatus(): Promise<DesktopUpdateStatus>;
@@ -187,7 +200,7 @@ interface EdgeEverDesktopBridge {
   retryAttachmentWriteback?(id: string): Promise<void>;
   revealAttachmentWriteback?(id: string): Promise<void>;
   onAttachmentResourceSaved?(callback: (resource: import("@edgeever/shared").Resource) => void): () => void;
-  beginStagedResource(input: { memoId: string; name: string; type: string; size: number }): Promise<{ id: string; partSize: number }>;
+  beginStagedResource(input: { memoId: string; name: string; type: string; size: number; sourceModifiedAt?: string | null }): Promise<{ id: string; partSize: number }>;
   appendStagedResource(id: string, bytes: ArrayBuffer): Promise<{ receivedBytes: number }>;
   completeStagedResource(id: string): Promise<{ id: string }>;
   abortStagedResource(id: string): Promise<void>;
@@ -197,6 +210,7 @@ interface EdgeEverDesktopBridge {
     name: string;
     type: string;
     size: number;
+    sourceModifiedAt?: string | null;
     uploadSession?: {
       uploadId: string;
       resourceId: string;
@@ -370,6 +384,7 @@ interface EdgeEverDesktopBridge {
     attachments?: Array<{ filename: string; mediaType: string; dataBase64: string }>;
     noteAccess?: boolean;
     allowPermissions?: boolean;
+    ephemeral?: boolean;
     configValues?: DesktopAcpConfigValues;
   }): Promise<{ requestId: string; rejectedAttachments?: Array<{ filename: string; reason: string }> }>;
   cancelAcp?(requestId: string): Promise<{ ok: true }>;

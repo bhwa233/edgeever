@@ -83,6 +83,7 @@ export type EditorPaneOverlaysProps = {
   onResourceRename: () => void;
   onResourceDelete: () => void;
   memoIdCopyNotice: { id: string; status: "copied" | "error" } | null;
+  markdownCopyNotice: "copied" | "error" | null;
   resourceCopyNotice: "copied" | "error" | null;
   wechatCopyState: WechatCopyState;
   wechatCopyError: string | null;
@@ -100,7 +101,6 @@ export type EditorPaneOverlaysProps = {
   onConnectorPushOpenChange: (open: boolean) => void;
   onConnectorMemoUpdated: () => void;
   imageShareSource: ShareNoteImageDialogSource | null;
-  imageShareOpen: boolean;
   onImageShareOpenChange: (open: boolean) => void;
 };
 
@@ -140,6 +140,7 @@ export const EditorPaneOverlays = ({
   onResourceRename,
   onResourceDelete,
   memoIdCopyNotice,
+  markdownCopyNotice,
   resourceCopyNotice,
   wechatCopyState,
   wechatCopyError,
@@ -157,7 +158,6 @@ export const EditorPaneOverlays = ({
   onConnectorPushOpenChange,
   onConnectorMemoUpdated,
   imageShareSource,
-  imageShareOpen,
   onImageShareOpenChange,
 }: EditorPaneOverlaysProps) => {
   const { t } = useTranslation();
@@ -239,6 +239,12 @@ export const EditorPaneOverlays = ({
       {memoIdCopyNotice && (
         <ClipboardCopyNotice status={memoIdCopyNotice.status}>
           {t(memoIdCopyNotice.status === "copied" ? "editor.noteIdCopied" : "editor.noteIdCopyFailed", { id: memoIdCopyNotice.id })}
+        </ClipboardCopyNotice>
+      )}
+
+      {markdownCopyNotice && (
+        <ClipboardCopyNotice status={markdownCopyNotice}>
+          {t(markdownCopyNotice === "copied" ? "editor.markdownCopied" : "editor.markdownCopyFailed")}
         </ClipboardCopyNotice>
       )}
 
@@ -358,7 +364,7 @@ export const EditorPaneOverlays = ({
       {imageShareSource && (
         <Suspense fallback={<DeferredToolLoading />}>
           <ShareNoteImageDialog
-            open={imageShareOpen}
+            open
             source={imageShareSource}
             onOpenChange={onImageShareOpenChange}
           />

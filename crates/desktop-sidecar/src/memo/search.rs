@@ -36,6 +36,148 @@ fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
+fn is_bigram_char(ch: char) -> bool {
+    is_cjk_char(ch) || ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn extract_search_bigrams(haystack: &str) -> String {
+    let mut seen: HashSet<(char, char)> = HashSet::new();
+    let mut out = String::new();
+    let mut prev: Option<char> = None;
+    for ch in haystack.chars() {
+        if is_bigram_char(ch) {
+            if let Some(p) = prev {
+                if seen.insert((p, ch)) {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push(p);
+                    out.push(ch);
+                }
+            }
+            prev = Some(ch);
+        } else {
+            prev = None;
+        }
+    }
+    out
+}
+
+pub(crate) fn sync_dirty_bigrams(database: &Connection) -> rusqlite::Result<()> {
+    let mut stmt = database
+        .prepare("SELECT id, haystack FROM _edgeever_sidecar_search_docs WHERE dirty = 1")?;
+    let dirty_rows: Vec<(i64, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if dirty_rows.is_empty() {
+        return Ok(());
+    }
+    let tx = database.unchecked_transaction()?;
+    {
+        let mut update = tx.prepare(
+            "UPDATE _edgeever_sidecar_search_docs SET bigrams = ?1, dirty = 0 WHERE id = ?2",
+        )?;
+        for (id, haystack) in dirty_rows {
+            let bigrams = extract_search_bigrams(&haystack);
+            update.execute(rusqlite::params![bigrams, id])?;
+        }
+    }
+    tx.commit()
+}
+
+enum FtsTokenQuery {
+    Trigram(String),
+    Bigram(String),
+}
+
+fn classify_fts_token(token: &str) -> Option<FtsTokenQuery> {
+    if token.is_empty() || token.contains('\0') {
+        return None;
+    }
+    let chars: Vec<char> = token.chars().collect();
+    let quoted = format!("\"{}\"", token.replace('"', "\"\""));
+    if chars.len() >= 3 {
+        Some(FtsTokenQuery::Trigram(quoted))
+    } else if chars.len() == 2 && chars.iter().all(|&ch| is_bigram_char(ch)) {
+        Some(FtsTokenQuery::Bigram(quoted))
+    } else {
+        None
+    }
+}
+
+pub(super) struct FtsFilter {
+    pub(super) subquery: String,
+    pub(super) binds: Vec<String>,
+    pub(super) uses_bigrams: bool,
+}
+
+fn build_fts_group_branch(tokens: &[String], binds: &mut Vec<String>) -> Option<(String, bool)> {
+    let mut trigram_terms = Vec::new();
+    let mut bigram_terms = Vec::new();
+    for token in tokens {
+        match classify_fts_token(token) {
+            Some(FtsTokenQuery::Trigram(q)) => trigram_terms.push(q),
+            Some(FtsTokenQuery::Bigram(q)) => bigram_terms.push(q),
+            None => {}
+        }
+    }
+    if trigram_terms.is_empty() && bigram_terms.is_empty() {
+        return None;
+    }
+    let uses_bigrams = !bigram_terms.is_empty();
+    let sql = if !trigram_terms.is_empty() && !bigram_terms.is_empty() {
+        binds.push(trigram_terms.join(" "));
+        binds.push(bigram_terms.join(" "));
+        "SELECT d.memo_id FROM _edgeever_sidecar_fts_trigram f JOIN _edgeever_sidecar_search_docs d ON d.id = f.rowid WHERE _edgeever_sidecar_fts_trigram MATCH ? AND d.id IN (SELECT rowid FROM _edgeever_sidecar_fts_bigrams WHERE _edgeever_sidecar_fts_bigrams MATCH ?)".to_owned()
+    } else if !trigram_terms.is_empty() {
+        binds.push(trigram_terms.join(" "));
+        "SELECT d.memo_id FROM _edgeever_sidecar_fts_trigram f JOIN _edgeever_sidecar_search_docs d ON d.id = f.rowid WHERE _edgeever_sidecar_fts_trigram MATCH ?".to_owned()
+    } else {
+        binds.push(bigram_terms.join(" "));
+        "SELECT d.memo_id FROM _edgeever_sidecar_fts_bigrams f JOIN _edgeever_sidecar_search_docs d ON d.id = f.rowid WHERE _edgeever_sidecar_fts_bigrams MATCH ?".to_owned()
+    };
+    Some((sql, uses_bigrams))
+}
+
+pub(super) fn build_fts_strict_filter(tokens: &[String]) -> Option<FtsFilter> {
+    let mut binds = Vec::new();
+    let (branch, uses_bigrams) = build_fts_group_branch(tokens, &mut binds)?;
+    Some(FtsFilter {
+        subquery: branch,
+        binds,
+        uses_bigrams,
+    })
+}
+
+pub(super) fn build_fts_relaxed_filter(groups: &[Vec<String>]) -> Option<FtsFilter> {
+    if groups.is_empty() {
+        return None;
+    }
+    let mut binds = Vec::new();
+    let mut branches = Vec::with_capacity(groups.len());
+    let mut uses_bigrams = false;
+    for group in groups {
+        let (branch, group_uses_bigrams) = build_fts_group_branch(group, &mut binds)?;
+        uses_bigrams |= group_uses_bigrams;
+        branches.push(branch);
+    }
+    Some(FtsFilter {
+        subquery: branches.join(" UNION "),
+        binds,
+        uses_bigrams,
+    })
+}
+
+fn sidecar_search_index_available(database: &Connection) -> Result<bool, String> {
+    database
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_edgeever_sidecar_search_docs')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())
+}
+
 fn dedup_tokens(tokens: impl IntoIterator<Item = String>, limit: usize) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -70,6 +212,67 @@ fn dedup_groups(groups: Vec<Vec<String>>) -> Vec<Vec<String>> {
         }
     }
     out
+}
+
+fn build_title_match_tier_sql(
+    raw_query: &str,
+    plan: &MemoSearchPlan,
+    relaxed: bool,
+) -> Option<(String, Vec<String>)> {
+    let q_lower = raw_query.trim().to_lowercase();
+    if q_lower.is_empty() {
+        return None;
+    }
+
+    let title_expr = "trim(lower(COALESCE(m.title, '')))";
+    let mut branches = vec![
+        format!("WHEN {title_expr} = ? THEN 4"),
+        format!("WHEN instr({title_expr}, ?) = 1 THEN 3"),
+        format!("WHEN instr({title_expr}, ?) > 0 THEN 2"),
+    ];
+    let mut binds = vec![q_lower.clone(), q_lower.clone(), q_lower.clone()];
+
+    if relaxed {
+        let source = if plan.coverage_terms.is_empty() {
+            &plan.strict_tokens
+        } else {
+            &plan.coverage_terms
+        };
+        let partial_terms: Vec<String> = source
+            .iter()
+            .filter(|t| !t.is_empty() && **t != q_lower)
+            .cloned()
+            .collect();
+        if !partial_terms.is_empty() {
+            let expr = partial_terms
+                .iter()
+                .map(|_| format!("instr({title_expr}, ?) > 0"))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            branches.push(format!("WHEN ({expr}) THEN 1"));
+            binds.extend(partial_terms);
+        }
+    } else if plan.strict_tokens.len() > 1
+        || (plan.strict_tokens.len() == 1 && plan.strict_tokens[0] != q_lower)
+    {
+        let tokens: Vec<String> = plan
+            .strict_tokens
+            .iter()
+            .filter(|t| !t.is_empty())
+            .cloned()
+            .collect();
+        if !tokens.is_empty() {
+            let expr = tokens
+                .iter()
+                .map(|_| format!("instr({title_expr}, ?) > 0"))
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            branches.push(format!("WHEN ({expr}) THEN 1"));
+            binds.extend(tokens);
+        }
+    }
+
+    Some((format!("(CASE {} ELSE 0 END)", branches.join(" ")), binds))
 }
 
 fn fallback_search_plan(raw_query: &str) -> Option<MemoSearchPlan> {
@@ -428,22 +631,40 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
         ]
     };
 
-    let execute_query = |search_where: Option<&str>,
+    let execute_query = |fts_filter: Option<&FtsFilter>,
+                         search_where: Option<&str>,
                          search_binds: &[String],
+                         title_tier: Option<&(String, Vec<String>)>,
                          coverage_terms: Option<&[String]>|
      -> Result<(i64, Vec<Value>), String> {
+        if let Some(filter) = fts_filter {
+            if filter.uses_bigrams {
+                sync_dirty_bigrams(database).map_err(|e| e.to_string())?;
+            }
+        }
+        let from_clause = match fts_filter {
+            Some(filter) => format!(
+                "FROM ({}) fts CROSS JOIN memos m ON m.id = fts.memo_id JOIN memo_contents c ON c.memo_id = m.id",
+                filter.subquery
+            ),
+            None => "FROM memos m JOIN memo_contents c ON c.memo_id = m.id".to_owned(),
+        };
         let full_where = match search_where {
             Some(clause) => format!("{base_where} AND ({clause})"),
             None => base_where.clone(),
         };
 
-        let mut count_params = base_binds();
+        let mut count_params: Vec<SqlValue> = Vec::new();
+        if let Some(filter) = fts_filter {
+            for bind in &filter.binds {
+                count_params.push(SqlValue::Text(bind.clone()));
+            }
+        }
+        count_params.extend(base_binds());
         for token in search_binds {
             count_params.push(SqlValue::Text(token.clone()));
         }
-        let count_query = format!(
-            "SELECT COUNT(*) FROM memos m JOIN memo_contents c ON c.memo_id = m.id WHERE {full_where}"
-        );
+        let count_query = format!("SELECT COUNT(*) {from_clause} WHERE {full_where}");
         let total: i64 = database
             .query_row(&count_query, params_from_iter(count_params), |row| {
                 row.get(0)
@@ -453,7 +674,13 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
             return Ok((0, Vec::new()));
         }
 
-        let mut list_params = base_binds();
+        let mut list_params: Vec<SqlValue> = Vec::new();
+        if let Some(filter) = fts_filter {
+            for bind in &filter.binds {
+                list_params.push(SqlValue::Text(bind.clone()));
+            }
+        }
+        list_params.extend(base_binds());
         for token in search_binds {
             list_params.push(SqlValue::Text(token.clone()));
         }
@@ -471,16 +698,25 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
             }
             _ => String::new(),
         };
+        let title_tier_order = match title_tier {
+            Some((expr, binds)) => {
+                for bind in binds {
+                    list_params.push(SqlValue::Text(bind.clone()));
+                }
+                format!("{expr} DESC, ")
+            }
+            None => String::new(),
+        };
         list_params.push(SqlValue::Integer(limit));
         list_params.push(SqlValue::Integer(offset));
 
         let query = format!(
             "SELECT m.id, m.notebook_id, m.title, m.excerpt, m.tags_json, m.is_pinned, m.is_archived, m.is_deleted,
                     c.revision, m.created_at, m.updated_at, m.deleted_at, c.content_markdown, p.id AS source_id, p.title AS source_title
-               FROM memos m JOIN memo_contents c ON c.memo_id = m.id
+               {from_clause}
               LEFT JOIN memos p ON p.id=m.row_table_id AND p.is_deleted=0 AND m.row_record_id IS NOT NULL
               WHERE {full_where}
-              ORDER BY {coverage_order}{pinned_order}{order} LIMIT ? OFFSET ?"
+              ORDER BY {coverage_order}{title_tier_order}{pinned_order}{order} LIMIT ? OFFSET ?"
         );
         let mut statement = database.prepare(&query).map_err(|e| e.to_string())?;
         let rows = statement
@@ -490,21 +726,43 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
         Ok((total, memos.map_err(|e| e.to_string())?))
     };
 
+    let fts_available = if search_plan.is_some() {
+        sidecar_search_index_available(database)?
+    } else {
+        false
+    };
+
     let (total, memos) = match search_plan {
-        None => execute_query(None, &[], None)?,
+        None => execute_query(None, None, &[], None, None)?,
         Some(plan) => {
+            let strict_fts = if fts_available {
+                build_fts_strict_filter(&plan.strict_tokens)
+            } else {
+                None
+            };
             let strict_clause = plan
                 .strict_tokens
                 .iter()
                 .map(|_| format!("instr({HAYSTACK_SQL}, ?) > 0"))
                 .collect::<Vec<_>>()
                 .join(" AND ");
-            let (strict_total, strict_memos) =
-                execute_query(Some(&strict_clause), &plan.strict_tokens, None)?;
+            let strict_tier = build_title_match_tier_sql(&q, &plan, false);
+            let (strict_total, strict_memos) = execute_query(
+                strict_fts.as_ref(),
+                Some(&strict_clause),
+                &plan.strict_tokens,
+                strict_tier.as_ref(),
+                None,
+            )?;
 
             if strict_total > 0 || plan.relaxed_groups.is_empty() {
                 (strict_total, strict_memos)
             } else {
+                let relaxed_fts = if fts_available {
+                    build_fts_relaxed_filter(&plan.relaxed_groups)
+                } else {
+                    None
+                };
                 let mut relaxed_binds = Vec::new();
                 let group_clauses = plan
                     .relaxed_groups
@@ -525,9 +783,12 @@ pub(crate) fn list_memos(database: &Connection, params: &Value) -> Result<Value,
                     })
                     .collect::<Vec<_>>()
                     .join(" OR ");
+                let relaxed_tier = build_title_match_tier_sql(&q, &plan, true);
                 execute_query(
+                    relaxed_fts.as_ref(),
                     Some(&group_clauses),
                     &relaxed_binds,
+                    relaxed_tier.as_ref(),
                     Some(&plan.coverage_terms),
                 )?
             }

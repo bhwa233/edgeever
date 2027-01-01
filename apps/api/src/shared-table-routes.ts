@@ -1,7 +1,8 @@
 import { TablePropertyHistoryStore } from "./table-property-history";
 import { SharedTableMigration } from "./table-storage-migration";
-import { createTableId, isTableFunction, markdownToDoc, parseTableDocument, parseTableHistory, serializeTableDocument, TABLE_ENGINE_SCHEMA_VERSION, TABLE_HISTORY_MUTATION_LIMIT, TABLE_LAYOUT_SCHEMA_VERSION, TABLE_RECORD_LIMIT, tableFallbackMarkdown, type TableDocument, type TableHistory, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
+import { createTableId, isTableFunction, LEGACY_TABLE_HYDRATION_LIMIT, markdownToDoc, parseTableDocument, parseTableDocumentMetadata, parseTableHistory, serializeTableDocument, TABLE_ENGINE_SCHEMA_VERSION, TABLE_HISTORY_MUTATION_LIMIT, TABLE_LAYOUT_SCHEMA_VERSION, TABLE_RECORD_LIMIT, tableFallbackMarkdown, type TableDocument, type TableHistory, type TableRecord, type TableRowReceipt } from "@edgeever/shared";
 import { applyMcpTableOperations } from "./mcp-table-tools";
+import { executeSharedTableRecordOperations, isCurrentHead } from "./mcp-table-records";
 import { AppError } from "./app-error";
 import { isoNow } from "./entity-utils";
 import { sha256 } from "./hash-utils";
@@ -10,12 +11,14 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext, AppEnv } from "./api-context";
 import { notFound } from "./http-errors";
-import { openTableRowPage } from "./table-row-pages";
+import { notebookExists } from "./notebook-service";
+import { openTableRowPage, pageNotebookUnavailable } from "./table-row-pages";
 import { applySharedMemoRecords, createMemoRecord, getMemoDetail, getSharedMemoWriteState, getTableMemoSource, readPageRow, updateMemoRecord } from "./memo-service";
 import { getActorLabel, getAuditActor, getWorkspaceId, requireOwner, requireUser, requireScopes } from "./request-auth";
 import { SharedTableStore, tableConflict } from "./shared-table-store";
 import {
   assertNotebookAccess,
+  hasNotebook,
   resolveRequestNotebookAccess,
 } from "./token-notebook-access";
 
@@ -25,7 +28,7 @@ const changeSchema = z.object({
   through: revision.optional(),
   after: z.object({ revision, recordId: z.string().min(1).max(80) }).optional(),
 });
-const tableQuerySchema = z.object({
+export const tableQuerySchema = z.object({
   view: z.object({
     match: z.enum(["all", "any"]),
     filters: z.array(z.unknown()),
@@ -178,6 +181,40 @@ export const registerSharedTableRoutes = (app: Hono<AppEnv>) => {
       );
     },
   );
+  const pageNotebook = async (c: AppContext, change?: { notebookId: string | null }) => {
+    const denied = requireScopes(c, "read:memos", "write:memos");
+    if (denied) return denied;
+    const db = c.env.storage.db;
+    const workspace = getWorkspaceId(c);
+    const id = c.req.param("id");
+    const table = await db.prepare(`SELECT m.notebook_id, m.page_notebook_id, mc.revision, mc.shared_table_revision,
+        CASE WHEN mc.shared_table_revision IS NULL THEN mc.content_markdown END AS content_markdown
+      FROM memos m JOIN memo_contents_for_read mc ON mc.memo_id = m.id
+      JOIN notebooks n ON n.id = m.notebook_id AND n.workspace_id = m.workspace_id AND n.is_deleted = 0
+      WHERE m.workspace_id = ? AND m.id = ? AND m.is_deleted = 0`)
+      .bind(workspace, id).first<{ notebook_id: string; page_notebook_id: string | null; revision: number; shared_table_revision: number | null; content_markdown: string | null }>();
+    if (!table) return notFound(c, "Table not found");
+    const access = await resolveRequestNotebookAccess(c);
+    assertNotebookAccess(access, "write", table.notebook_id, "configure row notes");
+    if (table.shared_table_revision == null && !parseTableDocumentMetadata(table.content_markdown)) return notFound(c, "Table not found");
+    const notebookId = change ? change.notebookId : table.page_notebook_id;
+    if (notebookId && (!hasNotebook(access, "write", notebookId) || !await notebookExists(db, workspace, notebookId))) {
+      throw pageNotebookUnavailable();
+    }
+    if (change) {
+      const saved = await db.prepare(`UPDATE memos SET page_notebook_id = ?
+        WHERE workspace_id = ? AND id = ? AND notebook_id = ? AND is_deleted = 0
+        AND EXISTS (SELECT 1 FROM memo_contents WHERE memo_id = ? AND revision = ?)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM notebooks WHERE workspace_id = ? AND id = ? AND is_deleted = 0))
+        RETURNING id`).bind(notebookId, workspace, id, table.notebook_id, id, table.revision, notebookId, workspace, notebookId).first();
+      if (!saved) throw tableConflict();
+    }
+    return c.json({ notebookId });
+  };
+  app.get("/api/v1/memos/:id/table/page-notebook", c => pageNotebook(c));
+  app.put("/api/v1/memos/:id/table/page-notebook", zValidator("json", z.object({ notebookId: idSchema.nullable() })),
+    c => pageNotebook(c, c.req.valid("json")));
+
   app.post("/api/v1/memos/:id/table/page", zValidator("json", z.object({ recordId: idSchema })), async (c) => {
     const denied = requireScopes(c, "read:memos", "write:memos");
     if (denied) return denied;
@@ -287,6 +324,42 @@ export const registerSharedTableRoutes = (app: Hono<AppEnv>) => {
     const workspaceId = getWorkspaceId(c);
     const memoId = c.req.param("id");
     const input = c.req.valid("json");
+    const normalizedOps = input.operations.map((op) =>
+      op.op === "add_record"
+        ? { op: "add_record" as const, recordId: op.recordId ?? createTableId("rec"), cells: op.cells }
+        : op.op === "remove_record"
+          ? { op: "remove_record" as const, recordId: op.recordId }
+          : { op: "update_record" as const, recordId: op.recordId, cells: op.cells },
+    );
+    const current = await getSharedMemoWriteState(db, workspaceId, memoId);
+    const header: TableDocument | null = current && JSON.parse(current.header_json);
+    if (current && isCurrentHead(current) && header) {
+      assertNotebookAccess(await resolveRequestNotebookAccess(c), "write", current.notebook_id, "edit this table");
+      if (current.revision !== input.expectedRevision) {
+        throw new AppError("revision_conflict", "The table changed before your edit could be saved", 409);
+      }
+      await executeSharedTableRecordOperations(
+        db,
+        workspaceId,
+        memoId,
+        current,
+        header,
+        normalizedOps,
+        getAuditActor(c),
+        getActorLabel(c),
+        { getSharedMemoWriteState },
+      );
+      const compactTable =
+        c.req.query("compactTable") === "1" ||
+        c.req.query("tableRecords") === "1" ||
+        current.row_count + normalizedOps.length > LEGACY_TABLE_HYDRATION_LIMIT;
+      const memo = await getMemoDetail(db, workspaceId, memoId, false, {
+        compactTable,
+        maxTableRows: LEGACY_TABLE_HYDRATION_LIMIT,
+      });
+      if (!memo) return notFound(c, "Table memo not found");
+      return c.json({ memo });
+    }
     const memo = await getTableMemoSource(db, workspaceId, memoId);
     if (!memo) return notFound(c, "Table memo not found");
     assertNotebookAccess(await resolveRequestNotebookAccess(c), "write", memo.notebookId, "edit this table");
@@ -295,13 +368,6 @@ export const registerSharedTableRoutes = (app: Hono<AppEnv>) => {
     if (memo.revision !== input.expectedRevision) {
       throw new AppError("revision_conflict", "The table changed before your edit could be saved", 409);
     }
-    const normalizedOps = input.operations.map((op) =>
-      op.op === "add_record"
-        ? { op: "add_record" as const, recordId: op.recordId ?? createTableId("rec"), cells: op.cells }
-        : op.op === "remove_record"
-          ? { op: "remove_record" as const, recordId: op.recordId }
-          : { op: "update_record" as const, recordId: op.recordId, cells: op.cells },
-    );
     const { document: next } = await applyMcpTableOperations(db, memoId, document, normalizedOps);
     const result = await updateMemoRecord(db, workspaceId, memoId, {
       expectedRevision: input.expectedRevision,

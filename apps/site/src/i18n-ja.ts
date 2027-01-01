@@ -4,7 +4,7 @@ export const jaSiteTagline =
 export const jaSiteCopy = {
   layout: {
     defaultDescription:
-      "EdgeEver はオープンソースで AI ネイティブな、Notion・Obsidian・Evernote の代替となるセルフホスト型ノート＆知識ベースです。クラシックな三ペイン（ツリー階層・ノート一覧・エディタ）の高い作業効率を活かしつつ、多次元テーブル、ローカル ACP Agent 連携、伴走サイドバー、図解ノート、マルチ端末同期を備え、macOS、Windows、Linux、iOS、Android、ブラウザ Clipper に対応。Cloudflare の無料枠または Docker で同じアプリを動かせます。",
+      "EdgeEver はオープンソースで AI ネイティブな、Notion・Obsidian・Evernote の代替となるノート＆知識ベースです。クラシックな三ペイン構成に加え、多次元テーブル、ローカル ACP Agent 連携、図解ノート、マルチ端末同期を備え、公式クラウドですぐ使うことも Cloudflare 無料枠や Docker で無料セルフホストすることも可能です。",
     defaultTitle: `EdgeEver - ${jaSiteTagline}`,
     imageAlt: "EdgeEver ノートアプリのスクリーンショット",
     ogLocale: "ja_JP",
@@ -237,7 +237,7 @@ export const jaSiteCopy = {
       },
       {
         title: "全プラットフォームと複数端末の同期",
-        summary: "macOS、Windows、iOS、Android、ブラウザ Clipper、Web/PWA。商用アプリの端末数制限はありません。",
+        summary: "macOS、Windows、iOS、Android、ブラウザ Clipper、Web。商用アプリの端末数制限はありません。",
         points: [
           "端末数の上限なし: 自前 API なので「2 台まで」のような制限はありません。",
           "macOS デスクトップ: Electron + Rust sidecar + SQLite。ローカルは速く、ACP 連携とオフライン同期に対応。",

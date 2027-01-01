@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { PluginSidebarView as View } from "@edgeever/plugin-api";
+import type { PluginDockSidebarView as View } from "@edgeever/plugin-api";
 
 export function PluginSidebarView({ view, onFailure }: { view: View; onFailure: () => void }) {
   const container = useRef<HTMLDivElement>(null);

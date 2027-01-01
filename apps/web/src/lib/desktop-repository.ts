@@ -316,6 +316,24 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
     return { resource: { ...result.resource, url: toDesktopResourceUrl(result.resource.url) } };
   },
 
+  getResourceMetadata: async (resourceId) => {
+    try {
+      return await api.getResourceMetadata(resourceId);
+    } catch (error) {
+      const listed = await request("resource.list", { limit: 500 }).catch(() => null);
+      const local = listed?.resources?.find((item) => item.id === resourceId);
+      if (local) {
+        return {
+          byteSize: local.byteSize,
+          updatedAt: local.updatedAt,
+          createdAt: local.createdAt,
+          sourceModifiedAt: local.sourceModifiedAt ?? null,
+        };
+      }
+      throw error;
+    }
+  },
+
   readResource: async (resourceId) => {
     const desktopRead = typeof window !== "undefined" ? window.edgeeverDesktop?.readResource : undefined;
     if (desktopRead && /^[\w-]+$/.test(resourceId)) {
@@ -396,6 +414,16 @@ export const createDesktopRepository = (): EdgeEverRepository => ({
     window.dispatchEvent(new CustomEvent("edgeever:sync-queue-changed"));
     return result;
   }),
+  moveMemo: async (memoId, input) => {
+    const { memo } = await api.updateMemo(memoId, input);
+    const stored = await request("memo.acknowledgeMove", {
+      memoId,
+      notebookId: memo.notebookId,
+      revision: memo.revision,
+      updatedAt: memo.updatedAt,
+    });
+    return { memo: await repairDisplayedMemo(stored.memo), queued: stored.queued };
+  },
   moveMemos: (input) => request("memo.moveBatch", input).then((result) => {
     window.dispatchEvent(new CustomEvent("edgeever:sync-queue-changed"));
     return result;

@@ -1,5 +1,5 @@
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { Export, Graph, History, Keyboard, Scroller, Selection, type Edge, type Node } from "@antv/x6";
+import { Export, Graph, History, Keyboard, Scroller, Selection, Transform, type Cell, type Edge, type Node } from "@antv/x6";
 import {
   FLOWCHART_EDGE_ROUTER,
   MIND_MAP_CONNECTOR_NAME,
@@ -11,21 +11,32 @@ import {
 import type { DiagramImage } from "@/components/DiagramImagePreview";
 import { focusArchitectureRelations } from "@/lib/architecture-relations";
 import { diagramEditorSnapshot } from "@/lib/diagram-editor-snapshot";
-import { compactFlowchartNodeSize } from "@/lib/diagram-layout";
+import {
+  ARCHITECTURE_BOUNDARY_MIN_HEIGHT,
+  ARCHITECTURE_BOUNDARY_MIN_WIDTH,
+  ARCHITECTURE_COMPONENT_MIN_HEIGHT,
+  ARCHITECTURE_COMPONENT_MIN_WIDTH,
+  clampArchitectureBoundaryRect,
+  compactFlowchartNodeSize,
+  findArchitectureContainingBoundary,
+} from "@/lib/diagram-layout";
 import { diagramCanvasIsReady } from "@/lib/diagram-scroller-fit";
 import type { DiagramAppearance } from "@/lib/diagram-theme";
 import { DIAGRAM_ZOOM_SCALE_MAX, DIAGRAM_ZOOM_SCALE_MIN } from "@/lib/diagram-zoom";
+import { bindDiagramClipboard, copyDiagramSelection, pasteDiagramSelection } from "./diagram-clipboard";
 import { inferArchitectureResourceIcon } from "./architecture-library";
 import {
   applyOrthogonalEdgePorts,
   edgeMetadata,
   graphToDocument,
   nodeMetadata,
+  refreshNodeLabel,
 } from "./diagram-graph-cells";
 import {
   applyGraphPalette,
   applyMindMapHierarchy,
   removeGraphSelection,
+  relayoutMindMapNodes,
 } from "./diagram-graph-operations";
 import type {
   FlowPointerDragState,
@@ -46,7 +57,9 @@ import {
   fitDiagramContent,
   getDiagramScroller,
   isConnectableDiagram,
+  revealDiagramNode,
   resolveDiagramNodeImageHref,
+  setFlowConnectingPortsVisible,
   setFlowNodePortsActive,
   setOnlyFlowNodePortsActive,
   usesOrthogonalDiagramEdges,
@@ -85,10 +98,12 @@ type UseDiagramGraphLifecycleOptions = {
   setDirty: Dispatch<SetStateAction<boolean>>;
   setDirtyVersion: Dispatch<SetStateAction<number>>;
   setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
+  setSelectedNodeIds: Dispatch<SetStateAction<string[]>>;
   setSelectedNodeLabel: Dispatch<SetStateAction<string>>;
   setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
   setSelectedEdgeLabel: Dispatch<SetStateAction<string>>;
   setHasSelection: Dispatch<SetStateAction<boolean>>;
+  setNodeParentRevision: Dispatch<SetStateAction<number>>;
   setImagePreview: Dispatch<SetStateAction<DiagramImage | null>>;
   setFlowQuickCreate: Dispatch<SetStateAction<FlowQuickCreateState | null>>;
   t: (key: string) => string;
@@ -126,10 +141,12 @@ export const useDiagramGraphLifecycle = ({
   setDirty,
   setDirtyVersion,
   setSelectedNodeId,
+  setSelectedNodeIds,
   setSelectedNodeLabel,
   setSelectedEdgeId,
   setSelectedEdgeLabel,
   setHasSelection,
+  setNodeParentRevision,
   setImagePreview,
   setFlowQuickCreate,
   t,
@@ -154,6 +171,44 @@ export const useDiagramGraphLifecycle = ({
       panning: false,
       mousewheel: { enabled: true, modifiers: ["ctrl", "meta"], minScale: DIAGRAM_ZOOM_SCALE_MIN, maxScale: DIAGRAM_ZOOM_SCALE_MAX },
       interacting: () => !readOnly && !spacePanActiveRef.current,
+      embedding: document.kind === "architecture" && !readOnly ? {
+        enabled: true,
+        frontOnly: false,
+        findParent({ node }) {
+          const shape = node.getData<NodeData>()?.shape;
+          if (!shape || shape === "boundary") return [];
+          const box = node.getBBox();
+          const candidates = this.getNodes()
+            .filter((candidate) => candidate.id !== node.id && candidate.getData<NodeData>()?.shape === "boundary")
+            .map((candidate) => ({ candidate, ...candidate.getBBox() }));
+          const match = findArchitectureContainingBoundary(box, candidates.map(({ candidate, x, y, width, height }) => ({
+            id: candidate.id,
+            x,
+            y,
+            width,
+            height,
+          })));
+          return match ? [this.getCellById(match.id)] : [];
+        },
+        validate: ({ child, parent }) => {
+          const childShape = child.getData<NodeData>()?.shape;
+          const parentShape = parent.getData<NodeData>()?.shape;
+          return Boolean(childShape && childShape !== "boundary" && parentShape === "boundary" && child.id !== parent.id);
+        },
+      } : false,
+      highlighting: document.kind === "architecture" ? {
+        embedding: {
+          name: "stroke",
+          args: {
+            padding: 4,
+            attrs: {
+              stroke: "#2563eb",
+              "stroke-width": 2.5,
+              "stroke-dasharray": "6 4",
+            },
+          },
+        },
+      } : undefined,
       connecting: {
         // The port's transparent hit area is larger than the visible node.
         // Connect to its center so arrowheads reach the node border.
@@ -177,6 +232,9 @@ export const useDiagramGraphLifecycle = ({
         },
         createEdge: (): Edge => {
           dismissFlowQuickCreate();
+          if (isConnectableDiagram(document.kind)) {
+            setFlowConnectingPortsVisible(graph, flowPointerDragRef.current?.sourceNodeId);
+          }
           const restoreHistory = graph.isHistoryEnabled();
           if (restoreHistory) graph.disableHistory();
           return graph.createEdge({
@@ -227,6 +285,26 @@ export const useDiagramGraphLifecycle = ({
       showNodeSelectionBox: true,
       showEdgeSelectionBox: true,
     }));
+    const transformPlugin = document.kind === "architecture" && !readOnly
+      ? new Transform({
+        rotating: false,
+        resizing: {
+          enabled: true,
+          orthogonal: (node) => node.getData<NodeData>()?.shape === "boundary",
+          minWidth: (node) => (node.getData<NodeData>()?.shape === "boundary"
+            ? ARCHITECTURE_BOUNDARY_MIN_WIDTH
+            : ARCHITECTURE_COMPONENT_MIN_WIDTH),
+          minHeight: (node) => (node.getData<NodeData>()?.shape === "boundary"
+            ? ARCHITECTURE_BOUNDARY_MIN_HEIGHT
+            : ARCHITECTURE_COMPONENT_MIN_HEIGHT),
+          maxWidth: 2400,
+          maxHeight: 2400,
+          allowReverse: false,
+          autoScroll: true,
+        },
+      })
+      : null;
+    if (transformPlugin) graph.use(transformPlugin);
     let relationHover: { type: "node" | "edge"; id: string } | null = null;
     let relationSelection: { type: "node" | "edge"; id: string } | null = null;
     const refreshRelationFocus = () => {
@@ -329,6 +407,7 @@ export const useDiagramGraphLifecycle = ({
       updateHistory();
     };
     const clearSelectionAfterHistory = () => {
+      transformPlugin?.clearWidgets();
       relationSelection = null;
       relationHover = null;
       refreshRelationFocus();
@@ -337,6 +416,7 @@ export const useDiagramGraphLifecycle = ({
       graph.cleanSelection();
       if (isConnectableDiagram(document.kind)) setOnlyFlowNodePortsActive(graph);
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
@@ -350,6 +430,130 @@ export const useDiagramGraphLifecycle = ({
     graph.on("history:change", updateHistory);
     graph.on("history:undo", clearSelectionAfterHistory);
     graph.on("history:redo", clearSelectionAfterHistory);
+    if (transformPlugin) {
+      const syncBoundaryContainment = (node: Node) => {
+        if (node.getData<NodeData>()?.shape !== "boundary") return;
+        const children = graph.getNodes().filter((candidate) => (
+          (candidate.getParentId() ?? candidate.getData<NodeData>()?.parentId) === node.id
+        ));
+        if (children.length === 0) return;
+        const current = { ...node.getPosition(), ...node.getSize() };
+        const clamped = clampArchitectureBoundaryRect(
+          current,
+          children.map((child) => ({ ...child.getPosition(), ...child.getSize() })),
+        );
+        if (
+          clamped.x !== current.x
+          || clamped.y !== current.y
+          || clamped.width !== current.width
+          || clamped.height !== current.height
+        ) {
+          node.prop({
+            position: { x: clamped.x, y: clamped.y },
+            size: { width: clamped.width, height: clamped.height },
+          });
+        }
+      };
+      const syncResizedArchitectureNode = (node: Node) => {
+        const data = node.getData<NodeData>();
+        if (data?.shape === "boundary") {
+          syncBoundaryContainment(node);
+          return;
+        }
+        const historyEnabled = graph.isHistoryEnabled();
+        if (historyEnabled) graph.disableHistory();
+        try {
+          refreshNodeLabel(node, data?.label ?? "", structureRef.current);
+          refreshArchitecturePorts();
+        } finally {
+          if (historyEnabled) graph.enableHistory();
+        }
+      };
+      graph.on("node:resizing", ({ node }: { node: Node }) => {
+        syncResizedArchitectureNode(node);
+      });
+      graph.on("node:resized", ({ node }: { node: Node }) => {
+        syncResizedArchitectureNode(node);
+        ensureDiagramPaperContainsNodes(graph);
+        markDirty();
+      });
+      graph.on("selection:changed", ({ selected }) => {
+        const selectedNodes = selected.filter((cell): cell is Node => cell.isNode());
+        setSelectedNodeIds(selectedNodes.map((node) => node.id));
+        if (selectedNodes.length !== 1) transformPlugin.clearWidgets();
+      });
+    } else {
+      graph.on("selection:changed", ({ selected }) => {
+        const selectedNodes = selected.filter((cell): cell is Node => cell.isNode());
+        setSelectedNodeIds(selectedNodes.map((node) => node.id));
+      });
+    }
+    if (document.kind === "architecture") {
+      let translatingGroup = false;
+      graph.on("node:change:position", ({ node, options }) => {
+        if (readOnly || translatingGroup || !options?.ui || options?.translateBy !== node.id) return;
+        if (!graph.isSelected(node)) return;
+        const selectedNodes = graph.getSelectedCells().filter((cell): cell is Node => cell.isNode());
+        if (selectedNodes.length < 2) return;
+        const current = node.getPosition();
+        const previous = node.previous("position") as { x: number; y: number } | undefined;
+        if (!previous) return;
+        const dx = current.x - previous.x;
+        const dy = current.y - previous.y;
+        if (dx === 0 && dy === 0) return;
+        const selectedIds = new Set(selectedNodes.map((item) => item.id));
+        translatingGroup = true;
+        try {
+          for (const item of selectedNodes) {
+            if (item.id === node.id) continue;
+            const parentId = item.getParentId() || item.getData<NodeData>()?.parentId;
+            if (parentId && selectedIds.has(parentId)) continue;
+            item.translate(dx, dy);
+          }
+        } finally {
+          translatingGroup = false;
+        }
+      });
+      graph.on("node:change:parent", ({ node }: { node: Node }) => {
+        const data = node.getData<NodeData>();
+        if (!data || data.shape === "boundary") return;
+        const nextParentId = node.getParentId() || undefined;
+        if (data.parentId === nextParentId) return;
+        const historyEnabled = graph.isHistoryEnabled();
+        if (historyEnabled) graph.disableHistory();
+        try {
+          const { parentId: _previousParentId, ...restData } = data;
+          node.replaceData(nextParentId ? { ...restData, parentId: nextParentId } : restData);
+        } finally {
+          if (historyEnabled) graph.enableHistory();
+        }
+        setNodeParentRevision((current) => current + 1);
+      });
+      graph.on("node:embedded", ({ currentParent }: { currentParent?: Cell | null }) => {
+        if (currentParent?.isNode()) {
+          const children = graph.getNodes().filter((candidate) => candidate.getParentId() === currentParent.id);
+          if (children.length > 0) {
+            const current = { ...currentParent.getPosition(), ...currentParent.getSize() };
+            const clamped = clampArchitectureBoundaryRect(
+              current,
+              children.map((child) => ({ ...child.getPosition(), ...child.getSize() })),
+            );
+            if (
+              clamped.x !== current.x
+              || clamped.y !== current.y
+              || clamped.width !== current.width
+              || clamped.height !== current.height
+            ) {
+              currentParent.prop({
+                position: { x: clamped.x, y: clamped.y },
+                size: { width: clamped.width, height: clamped.height },
+              });
+            }
+          }
+        }
+        refreshArchitecturePorts();
+      });
+    }
     graph.on("node:selected", ({ node }: { node: Node }) => {
       if (isConnectableDiagram(document.kind)) setFlowNodePortsActive(graph, node, true);
     });
@@ -365,6 +569,22 @@ export const useDiagramGraphLifecycle = ({
     };
     graph.on("node:click", ({ node, e }) => {
       const data = node.getData<NodeData>();
+      if (
+        document.kind === "architecture"
+        && data?.groupId
+        && !e.shiftKey
+        && !e.ctrlKey
+        && !e.metaKey
+      ) {
+        const groupMembers = graph.getNodes().filter((candidate) => candidate.getData<NodeData>()?.groupId === data.groupId);
+        if (groupMembers.length > 1) {
+          graph.cleanSelection();
+          graph.select(groupMembers);
+        }
+      }
+      const selectedNodes = graph.getSelectedCells().filter((cell): cell is Node => cell.isNode());
+      const activeIds = selectedNodes.length > 0 ? selectedNodes.map((cell) => cell.id) : [node.id];
+      setSelectedNodeIds(activeIds);
       relationSelection = document.kind === "architecture" && data?.shape !== "boundary"
         ? { type: "node", id: node.id }
         : null;
@@ -372,11 +592,14 @@ export const useDiagramGraphLifecycle = ({
       dismissFlowQuickCreate();
       if (isConnectableDiagram(document.kind)) setOnlyFlowNodePortsActive(graph, node);
       containerRef.current?.focus({ preventScroll: true });
-      setSelectedNodeId(node.id);
-      setSelectedNodeLabel(data?.label ?? "");
+      setSelectedNodeId(activeIds.length === 1 ? node.id : null);
+      setSelectedNodeLabel(activeIds.length === 1 ? (data?.label ?? "") : "");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
       setHasSelection(true);
+      if (transformPlugin && activeIds.length > 1) {
+        transformPlugin.clearWidgets();
+      }
       // Keep the toolbar selection in sync even when X6 emits a tap as a click.
       const eventType = e.originalEvent?.type;
       if ((readOnly && eventType === "mouseup") || (singleTouchRef.current && eventType === "touchend")) {
@@ -403,11 +626,13 @@ export const useDiagramGraphLifecycle = ({
       }
     });
     graph.on("edge:click", ({ edge }: { edge: Edge }) => {
+      transformPlugin?.clearWidgets();
       relationSelection = { type: "edge", id: edge.id };
       refreshRelationFocus();
       dismissFlowQuickCreate();
       if (isConnectableDiagram(document.kind)) setOnlyFlowNodePortsActive(graph);
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(edge.id);
       setSelectedEdgeLabel(String(edge.getLabels()[0]?.attrs?.label?.text ?? ""));
@@ -420,6 +645,7 @@ export const useDiagramGraphLifecycle = ({
       dismissFlowQuickCreate();
       if (isConnectableDiagram(document.kind)) setOnlyFlowNodePortsActive(graph);
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
@@ -441,6 +667,12 @@ export const useDiagramGraphLifecycle = ({
       if (relationHover?.type === "node" && relationHover.id === node.id) relationHover = null;
       refreshRelationFocus();
     });
+    let edgeConnectHandledSeq = 0;
+    const restoreSelectedFlowPorts = () => {
+      if (!isConnectableDiagram(document.kind)) return;
+      const selectedNode = graph.getSelectedCells().find((cell): cell is Node => cell.isNode());
+      setOnlyFlowNodePortsActive(graph, selectedNode);
+    };
     const showFlowQuickCreate = (
       edge: Edge,
       sourceNodeId: string,
@@ -449,7 +681,13 @@ export const useDiagramGraphLifecycle = ({
       restoreHistory: boolean,
     ) => {
       if (!containerRef.current) return;
-      const overlayPoint = graph.localToGraph(point);
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const overlayPoint = containerRect.width > 0 && containerRect.height > 0
+        ? (() => {
+          const client = graph.localToClient(point);
+          return { x: client.x - containerRect.left, y: client.y - containerRect.top };
+        })()
+        : graph.localToGraph(point);
       const nextQuickCreate: FlowQuickCreateState = {
         draftEdgeId: edge.id,
         restoreHistory,
@@ -491,6 +729,7 @@ export const useDiagramGraphLifecycle = ({
     openFlowQuickCreateRef.current = openFlowQuickCreate;
     graph.on("edge:connected", ({ edge, isNew, type, currentCell, currentPort, currentPoint }) => {
       if (!isConnectableDiagram(document.kind) || !isNew || type !== "target") return;
+      edgeConnectHandledSeq += 1;
       const sourceNodeId = edge.getSourceCellId();
       const source = edge.getSource();
       const draft = edge.getData<{ restoreHistory?: boolean }>();
@@ -500,6 +739,7 @@ export const useDiagramGraphLifecycle = ({
       };
       if (!sourceNodeId) {
         removeDraft();
+        restoreSelectedFlowPorts();
         return;
       }
       if (currentCell?.isNode()) {
@@ -517,8 +757,10 @@ export const useDiagramGraphLifecycle = ({
         });
         graph.stopBatch("connect");
         if (usesOrthogonalDiagramEdges(document.kind)) applyOrthogonalEdgePorts(graph, document.kind);
+        restoreSelectedFlowPorts();
         return;
       }
+      restoreSelectedFlowPorts();
       if (!currentPoint || !containerRef.current) {
         removeDraft();
         return;
@@ -549,17 +791,43 @@ export const useDiagramGraphLifecycle = ({
     const handleFlowPointerUp = (event: PointerEvent) => {
       const pointerDrag = flowPointerDragRef.current;
       flowPointerDragRef.current = null;
-      if (!pointerDrag || document.kind !== "flowchart" || readOnly) return;
-      if (Math.hypot(event.clientX - pointerDrag.startClientX, event.clientY - pointerDrag.startClientY) < 8) return;
+      if (!pointerDrag) {
+        if (isConnectableDiagram(document.kind) && !readOnly) {
+          window.setTimeout(() => {
+            if (graphRef.current === graph && !flowQuickCreateRef.current) restoreSelectedFlowPorts();
+          }, 0);
+        }
+        return;
+      }
+      if (document.kind !== "flowchart" || readOnly) return;
+      const seqAtPointerUp = edgeConnectHandledSeq;
+      if (Math.hypot(event.clientX - pointerDrag.startClientX, event.clientY - pointerDrag.startClientY) < 8) {
+        window.setTimeout(() => {
+          if (graphRef.current === graph) restoreSelectedFlowPorts();
+        }, 0);
+        return;
+      }
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".x6-port-body") || target?.closest(".x6-node")) return;
+      if (target?.closest(".x6-port-body") || target?.closest(".x6-node")) {
+        window.setTimeout(() => {
+          if (graphRef.current === graph && !flowQuickCreateRef.current) restoreSelectedFlowPorts();
+        }, 0);
+        return;
+      }
       const container = containerRef.current;
       if (!container) return;
       const bounds = container.getBoundingClientRect();
-      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) return;
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        window.setTimeout(() => {
+          if (graphRef.current === graph && !flowQuickCreateRef.current) restoreSelectedFlowPorts();
+        }, 0);
+        return;
+      }
       const clientPoint = { x: event.clientX, y: event.clientY };
       window.setTimeout(() => {
-        if (graphRef.current !== graph || flowQuickCreateRef.current) return;
+        if (graphRef.current !== graph) return;
+        restoreSelectedFlowPorts();
+        if (edgeConnectHandledSeq !== seqAtPointerUp || flowQuickCreateRef.current) return;
         const point = graph.clientToLocal(clientPoint);
         const existingDraft = graph.getEdges().find((candidate) => candidate.getData<{ quickConnectDraft?: boolean }>()?.quickConnectDraft);
         const restoreHistory = existingDraft
@@ -587,6 +855,7 @@ export const useDiagramGraphLifecycle = ({
       event.preventDefault();
       if (!removeGraphSelection(graph)) return;
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
@@ -615,37 +884,75 @@ export const useDiagramGraphLifecycle = ({
         openFlowQuickCreate(selected);
       }
     });
+    const readGraph = () => graphToDocument(graph, document.kind, themeRef.current, structureRef.current);
+    const selectedIds = () => graph.getSelectedCells().filter(cell => cell.isNode()).map(cell => cell.id);
+    const copySelection = () => copyDiagramSelection(readGraph(), selectedIds());
+    let lastPasteRoots: string[] = [];
+    let destinationId: string | undefined;
+    const pasteSelection = (
+      snapshot: NonNullable<ReturnType<typeof copySelection>>,
+      offset: number,
+      batch: "paste" | "duplicate",
+    ) => {
+      const selected = selectedIds();
+      const current = readGraph();
+      // Repeating Paste on the just-created branch should add siblings, not deepen the tree.
+      if (offset === 24 || selected.length !== lastPasteRoots.length || selected.some(id => !lastPasteRoots.includes(id))) {
+        destinationId = selected.length === 1 && !snapshot.nodes.some(node => node.id === selected[0]) ? selected[0] : undefined;
+      }
+      if (destinationId && !graph.getCellById(destinationId)) destinationId = undefined;
+      const copied = pasteDiagramSelection(snapshot, current, offset, destinationId);
+      lastPasteRoots = copied.roots;
+      const theme = themeRef.current;
+      const appearance = appearanceRef.current;
+      const structure = structureRef.current;
+      if (batch === "paste") graph.startBatch("paste");
+      else graph.startBatch("duplicate");
+      try {
+        graph.addNodes(copied.nodes.map(node => nodeMetadata(node, theme, document.kind, appearance, structure)));
+        if (document.kind === "architecture") {
+          for (const node of copied.nodes) {
+            const parent = node.parentId ? graph.getCellById(node.parentId) : null;
+            if (parent?.isNode()) parent.addChild(graph.getCellById(node.id));
+          }
+        }
+        graph.addEdges(copied.edges.map(edge => edgeMetadata(edge, document.kind, theme, appearance, structure)));
+        if (document.kind === "mind-map") {
+          relayoutMindMapNodes(graph, theme, structure, true);
+          applyMindMapHierarchy(graph, theme, appearance, structure);
+        } else if (usesOrthogonalDiagramEdges(document.kind)) {
+          applyOrthogonalEdgePorts(graph, document.kind);
+        }
+      } finally {
+        graph.stopBatch(batch);
+      }
+      graph.cleanSelection();
+      const ids = document.kind === "mind-map" ? copied.roots : copied.nodes.map(node => node.id);
+      const nodes = ids.map(id => graph.getCellById(id)).filter((cell): cell is Node => cell.isNode());
+      nodes.forEach(node => graph.select(node));
+      const single = nodes.length === 1 ? nodes[0] : null;
+      setSelectedNodeIds(ids);
+      setSelectedNodeId(single?.id ?? null);
+      setSelectedNodeLabel(single?.getData<NodeData>()?.label ?? "");
+      setSelectedEdgeId(null);
+      setSelectedEdgeLabel("");
+      setHasSelection(nodes.length > 0);
+      ensureDiagramPaperContainsNodes(graph);
+      if (single && document.kind === "mind-map") revealDiagramNode(graph, single);
+      markDirty();
+    };
+    const unbindClipboard = bindDiagramClipboard(
+      // X6 focuses the outer scroller after mouseup, not the nested graph container.
+      scroller?.container ?? containerElement,
+      () => !readOnly && !viewOnlyRef.current && !nodeEditorRef.current && !flowQuickCreateRef.current,
+      copySelection,
+      (snapshot, offset) => pasteSelection(snapshot, offset, "paste"),
+    );
     if (isConnectableDiagram(document.kind)) {
       graph.bindKey(["meta+d", "ctrl+d"], (event) => {
         event.preventDefault();
-        const selectedNodes = graph.getSelectedCells().filter((cell): cell is Node => cell.isNode());
-        if (selectedNodes.length === 0) return;
-        graph.startBatch("duplicate");
-        const duplicates = selectedNodes.map((node) => {
-          const data = node.getData<NodeData>();
-          const position = node.getPosition();
-          const duplicate = graph.addNode(nodeMetadata({
-            id: createId("node"),
-            label: data?.label ?? (document.kind === "architecture" ? t("diagram.newService") : t("diagram.newStep")),
-            x: position.x + 24,
-            y: position.y + 24,
-            width: node.getSize().width,
-            height: node.getSize().height,
-            shape: data?.shape ?? "process",
-            ...(data?.parentId ? { parentId: data.parentId } : {}),
-            ...(data?.resourceIcon ? { resourceIcon: data.resourceIcon } : {}),
-          }, themeRef.current, document.kind, appearanceRef.current, structureRef.current));
-          const parent = data?.parentId ? graph.getCellById(data.parentId) : null;
-          if (parent?.isNode()) parent.addChild(duplicate);
-          return duplicate;
-        });
-        graph.stopBatch("duplicate");
-        graph.cleanSelection();
-        duplicates.forEach((node) => graph.select(node));
-        const lastNode = duplicates.at(-1);
-        setSelectedNodeId(lastNode?.id ?? null);
-        setSelectedNodeLabel(lastNode?.getData<NodeData>()?.label ?? "");
-        setHasSelection(duplicates.length > 0);
+        const snapshot = copySelection();
+        if (snapshot) pasteSelection(snapshot, 24, "duplicate");
       });
     }
     const nudgeSelection = (event: KeyboardEvent) => {
@@ -687,6 +994,7 @@ export const useDiagramGraphLifecycle = ({
       applyGraphPalette(graph, themeRef.current, document.kind, appearanceRef.current, structureRef.current);
       graph.cleanSelection();
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
@@ -703,6 +1011,7 @@ export const useDiagramGraphLifecycle = ({
       applyGraphPalette(graph, themeRef.current, document.kind, appearanceRef.current, structureRef.current);
       graph.cleanSelection();
       setSelectedNodeId(null);
+      setSelectedNodeIds([]);
       setSelectedNodeLabel("");
       setSelectedEdgeId(null);
       setSelectedEdgeLabel("");
@@ -714,6 +1023,7 @@ export const useDiagramGraphLifecycle = ({
       ));
     });
     return () => {
+      unbindClipboard();
       if (containerElement) delete containerElement.dataset.relationsFocused;
       containerElement?.removeEventListener("pointerdown", handleFlowPointerDown, true);
       window.removeEventListener("pointerup", handleFlowPointerUp, true);

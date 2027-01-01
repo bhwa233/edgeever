@@ -2,6 +2,7 @@ import type {
   AiProvider,
   AiTranscriptionStandard,
   ApiToken,
+  BackupVersion,
   DeploymentMetadata,
   InstanceUser,
   JsonBackupRevision,
@@ -72,6 +73,8 @@ export type InstanceHealth = {
   tableViewLayouts?: string[];
   tableCapabilities?: string[];
   name: string;
+  edition?: "cloud" | "self-hosted" | string | null;
+  cloudName?: string | null;
   runtime?: string | null;
   containerImageSource?: "official-ghcr" | "custom" | "unknown" | string | null;
   authMode?: string | null;
@@ -221,6 +224,8 @@ export type NotebookResponse = {
 };
 
 export type MarkdownExportPage = {
+  version?: BackupVersion;
+  notebookId?: string;
   memos: MemoDetail[];
   resources: Resource[];
   totalCount?: number;

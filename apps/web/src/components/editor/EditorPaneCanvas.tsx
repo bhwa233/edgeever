@@ -93,6 +93,7 @@ type EditorPaneCanvasProps = {
   markdownMenuAnchorRef: RefObject<HTMLDivElement | null>;
   richTableEditBlocked: boolean;
   markdownSourceEditorRef: MutableRefObject<MarkdownSourceEditorRef | null>;
+  editorInstanceKey: string | null;
   noteSearchHighlightQuery: string;
   noteSearchHighlightIndex: number;
   noteSearchHighlightRegex: boolean;
@@ -106,6 +107,7 @@ type EditorPaneCanvasProps = {
   onMarkdownSourceReady: () => void;
   markdownAiMenu: MarkdownAiMenuPosition;
   onRequestSelectionAi: (mode: "explain" | "translate" | "ask") => void;
+  onCopySelectedMarkdown: () => void;
   onEditorClickCapture: (event: ReactMouseEvent<HTMLDivElement>) => void;
   onEditorMouseOver: (event: ReactMouseEvent<HTMLDivElement>) => void;
   onEditorMouseOut: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -159,6 +161,7 @@ export const EditorPaneCanvas = ({
   markdownMenuAnchorRef,
   richTableEditBlocked,
   markdownSourceEditorRef,
+  editorInstanceKey,
   noteSearchHighlightQuery,
   noteSearchHighlightIndex,
   noteSearchHighlightRegex,
@@ -172,6 +175,7 @@ export const EditorPaneCanvas = ({
   onMarkdownSourceReady,
   markdownAiMenu,
   onRequestSelectionAi,
+  onCopySelectedMarkdown,
   onEditorClickCapture,
   onEditorMouseOver,
   onEditorMouseOut,
@@ -281,6 +285,7 @@ export const EditorPaneCanvas = ({
             : undefined}
         >
           <div
+            data-editor-column=""
             className={cn(
               "min-w-0 flex-1 transition-[max-width] duration-200",
               useMarkdownSourceEditor && "flex h-full min-h-0 flex-col",
@@ -345,6 +350,7 @@ export const EditorPaneCanvas = ({
                   <MarkdownSourceEditor
                     ref={markdownSourceEditorRef}
                     memoId={memo?.id ?? ""}
+                    instanceKey={editorInstanceKey ?? memo?.id ?? ""}
                     searchQuery={noteSearchHighlightQuery}
                     searchIndex={noteSearchHighlightIndex}
                     searchRegex={noteSearchHighlightRegex}
@@ -377,6 +383,7 @@ export const EditorPaneCanvas = ({
                       onExplain={() => onRequestSelectionAi("explain")}
                       onTranslate={() => onRequestSelectionAi("translate")}
                       onAsk={() => onRequestSelectionAi("ask")}
+                      onCopyMarkdown={onCopySelectedMarkdown}
                     />
                   </div>
                 ) : null}
@@ -398,6 +405,7 @@ export const EditorPaneCanvas = ({
                     onExplain={() => onRequestSelectionAi("explain")}
                     onTranslate={() => onRequestSelectionAi("translate")}
                     onAsk={() => onRequestSelectionAi("ask")}
+                    onCopyMarkdown={onCopySelectedMarkdown}
                   />
                 </BubbleMenu>
                 {showMagazineCover || showChapterNavigation ? (

@@ -2,7 +2,9 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::memo::{create_memo, memo_value};
-use crate::{bool_param, enqueue_change, memo_remap_base_key, set_meta, string_param};
+use crate::{
+    bool_param, enqueue_change, memo_remap_base_key, record_id_remap, set_meta, string_param,
+};
 
 use super::apply::{apply_one_sync_change, apply_sync_changes};
 
@@ -280,14 +282,19 @@ pub(crate) fn sync_outbox_ack(database: &Connection, params: &Value) -> Result<V
                 .map_err(|e| e.to_string())?;
                 tx.execute("DELETE FROM memos WHERE id = ?1", [&entity_id])
                     .map_err(|e| e.to_string())?;
+                record_id_remap(&tx, "memo", &entity_id, &remote_id)?;
                 tx.commit().map_err(|e| e.to_string())?;
             } else {
-                database
-                    .execute(
-                        "UPDATE memos SET id = ?1 WHERE id = ?2",
-                        rusqlite::params![remote_id, entity_id],
-                    )
+                let tx = database
+                    .unchecked_transaction()
                     .map_err(|e| e.to_string())?;
+                tx.execute(
+                    "UPDATE memos SET id = ?1 WHERE id = ?2",
+                    rusqlite::params![remote_id, entity_id],
+                )
+                .map_err(|e| e.to_string())?;
+                record_id_remap(&tx, "memo", &entity_id, &remote_id)?;
+                tx.commit().map_err(|e| e.to_string())?;
             }
             let mut pending = database.prepare("SELECT id, entity_id, payload_json FROM _edgeever_sidecar_outbox WHERE id <> ?1").map_err(|e| e.to_string())?;
             let rows: Vec<(i64, String, String)> = pending
@@ -444,6 +451,7 @@ pub(crate) fn sync_outbox_ack(database: &Connection, params: &Value) -> Result<V
             drop(pending);
             // Commit the remap and acknowledgement together. Otherwise a crash
             // can leave an already-created notebook queued for another create.
+            record_id_remap(&tx, "notebook", &entity_id, &remote_id)?;
             let deleted = tx.execute(
                 "DELETE FROM _edgeever_sidecar_outbox WHERE id = ?1 AND (?2 IS NULL OR version = ?2)",
                 rusqlite::params![id, requested_version],
@@ -469,16 +477,24 @@ pub(crate) fn sync_outbox_ack(database: &Connection, params: &Value) -> Result<V
                 )
                 .map_err(|e| e.to_string())?;
             if remote_exists {
-                database
-                    .execute("DELETE FROM memo_templates WHERE id = ?1", [&entity_id])
+                let tx = database
+                    .unchecked_transaction()
                     .map_err(|e| e.to_string())?;
+                tx.execute("DELETE FROM memo_templates WHERE id = ?1", [&entity_id])
+                    .map_err(|e| e.to_string())?;
+                record_id_remap(&tx, "template", &entity_id, &remote_id)?;
+                tx.commit().map_err(|e| e.to_string())?;
             } else {
-                database
-                    .execute(
-                        "UPDATE memo_templates SET id = ?1 WHERE id = ?2",
-                        rusqlite::params![remote_id, entity_id],
-                    )
+                let tx = database
+                    .unchecked_transaction()
                     .map_err(|e| e.to_string())?;
+                tx.execute(
+                    "UPDATE memo_templates SET id = ?1 WHERE id = ?2",
+                    rusqlite::params![remote_id, entity_id],
+                )
+                .map_err(|e| e.to_string())?;
+                record_id_remap(&tx, "template", &entity_id, &remote_id)?;
+                tx.commit().map_err(|e| e.to_string())?;
             }
             let mut pending = database.prepare("SELECT id, entity_id, payload_json FROM _edgeever_sidecar_outbox WHERE id <> ?1").map_err(|e| e.to_string())?;
             let rows: Vec<(i64, String, String)> = pending
@@ -738,4 +754,94 @@ pub(crate) fn sync_outbox_discard(database: &Connection, params: &Value) -> Resu
         return Err("The sync item changed before it was discarded".to_owned());
     }
     Ok(json!({ "ok": true }))
+}
+
+pub(crate) fn sync_outbox_reconcile_orphans(database: &Connection) -> Result<Value, String> {
+    let mut statement = database
+        .prepare(
+            "SELECT DISTINCT o.entity_id
+             FROM _edgeever_sidecar_outbox o
+             WHERE o.status = 'pending'
+               AND o.kind = 'memo.update'
+               AND o.entity_id LIKE 'memo_local_%'
+               AND NOT EXISTS (
+                 SELECT 1 FROM _edgeever_sidecar_outbox c
+                 WHERE c.entity_id = o.entity_id
+                   AND c.kind IN ('memo.create', 'memo.merge')
+               )",
+        )
+        .map_err(|e| e.to_string())?;
+    let orphan_ids: Vec<String> = statement
+        .query_map([], |row| row.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+
+    let mut healed = 0i64;
+    let mut failed = 0i64;
+    for local_id in orphan_ids {
+        let local_memo = memo_value(database, &local_id, false).ok();
+        let can_heal = local_memo.as_ref().is_some_and(|memo| {
+            let Some(notebook_id) = memo.get("notebookId").and_then(Value::as_str) else {
+                return false;
+            };
+            if notebook_id.is_empty() {
+                return false;
+            }
+            let notebook_valid: bool = database
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM notebooks WHERE id = ?1 AND is_deleted = 0)",
+                    [notebook_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if !notebook_valid {
+                return false;
+            }
+            if !notebook_id.starts_with("nb_local_") {
+                return true;
+            }
+            database
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM _edgeever_sidecar_outbox WHERE entity_id = ?1 AND kind = 'notebook.create')",
+                    [notebook_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false)
+        });
+
+        if can_heal {
+            let memo = local_memo.unwrap();
+            let create_payload = json!({
+                "temporaryId": local_id,
+                "notebookId": memo.get("notebookId").and_then(Value::as_str).unwrap_or(""),
+                "title": memo.get("title").and_then(Value::as_str).unwrap_or(""),
+                "contentJson": memo.get("contentJson").cloned().unwrap_or_else(|| json!({"type":"doc","content":[]})),
+                "contentMarkdown": memo.get("contentMarkdown").and_then(Value::as_str).unwrap_or(""),
+                "tags": memo.get("tags").cloned().unwrap_or_else(|| json!([])),
+                "createdAt": memo.get("createdAt").and_then(Value::as_str).unwrap_or(""),
+                "updatedAt": memo.get("updatedAt").and_then(Value::as_str).unwrap_or("")
+            });
+            enqueue_change(database, "memo.create", &local_id, &create_payload)?;
+            healed += 1;
+        } else {
+            let updated = database
+                .execute(
+                    "UPDATE _edgeever_sidecar_outbox
+                     SET status = 'error',
+                         attempt_count = attempt_count + 1,
+                         last_error = 'Missing note creation task',
+                         last_error_code = 'memo_not_found',
+                         retryable = 0,
+                         next_attempt_at = NULL,
+                         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE entity_id = ?1 AND kind = 'memo.update' AND status = 'pending'",
+                    [&local_id],
+                )
+                .map_err(|e| e.to_string())?;
+            failed += updated as i64;
+        }
+    }
+
+    Ok(json!({ "healed": healed, "failed": failed }))
 }

@@ -45,7 +45,8 @@ export interface HomeEditorialCopy {
     headlineSuffix: string;
     subtitle: string;
     platforms: HomePlatformItem[];
-    demoCta: string;
+    cloudCta: string;
+    pricingLinkLabel: string;
     deployCta: string;
     migrationCta: string;
     migrationSub: string;
@@ -88,6 +89,16 @@ export interface HomeEditorialCopy {
   deploy: {
     heading: string;
     subheading: string;
+    cloud: {
+      title: string;
+      badge: string;
+      tagline: string;
+      points: [string, string, string, string];
+      unit: string;
+      priceNote: string;
+      cta: string;
+      secondaryCta: string;
+    };
     cloudflare: {
       title: string;
       badge: string;
@@ -117,8 +128,7 @@ export interface HomeEditorialCopy {
     links: {
       github: string;
       telegram: string;
-      roadmap: string;
-      demo: string;
+      cloud: string;
     };
     techHeading: string;
   };
@@ -131,24 +141,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "开源云笔记",
       headlineSuffix: "",
       subtitle:
-        "支持多端瞬时同步，保留经典三栏效率，内置多维表格、白板、图表与原生 MCP / ACP。免费部署于 Cloudflare，或用 Docker 自托管。",
+        "多端瞬时同步，经典三栏体验，内置多维表格、白板、图表与原生 MCP / ACP。开箱即用，亦可自托管于 Cloudflare 或 Docker。",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + 本地 SQLite，支持多窗口与本机 ACP", cta: "下载 macOS 版" },
         { id: "windows", label: "Windows", caption: "x64 客户端，支持资源管理器右键发送与自动更新", cta: "下载 Windows 版" },
         { id: "linux", label: "Linux", caption: "x64 AppImage Preview，支持离线镜像与自动更新", cta: "下载 Linux 版" },
         { id: "ios", label: "iOS", caption: "原生 SwiftUI 架构，支持系统分享剪藏与离线编辑", cta: "前往 App Store" },
         { id: "android", label: "Android", caption: "Google Play 与签名 APK，支持离线编辑与微信文章剪藏", cta: "前往 Google Play" },
-        { id: "web", label: "Web", caption: "免安装浏览器工作台，响应式 PWA 随时打开即写", cta: "打开在线演示", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "免安装浏览器工作台，登录即刻全端同步", cta: "打开网页版" },
         { id: "clipper", label: "剪藏插件", caption: "Chrome / Edge / Firefox 全上架，支持 20+ 平台深度解析", cta: "安装浏览器插件" },
       ],
-      demoCta: "体验在线演示",
+      cloudCta: "免费使用",
+      pricingLinkLabel: "查看方案与定价",
       deployCta: "一键 AI 部署",
       migrationCta: "第三方笔记一键迁入",
       migrationSub: "支持 Evernote、Obsidian、Notion、思源、flomo、Joplin、Word（.docx）、Markdown 与 CSV / XLSX",
       trustItems: [
         { title: "100% 开源", sub: "AGPL-3.0 协议 · 架构透明" },
         { title: "不限设备数", sub: "全平台客户端 · 离线 SQLite" },
-        { title: "零服务器门槛", sub: "Cloudflare 免费额度 / Docker" },
+        { title: "云端或自托管", sub: "官方托管云 · Cloudflare · Docker" },
       ],
       iosNotice: "注：iOS 客户端需使用非中国大陆区 Apple ID 从 App Store 下载。",
     },
@@ -174,7 +185,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "AI 原生，双协议深度协同",
         bullets: [
-          "内置 Remote MCP 与外部连接器（Notion、飞书文档、IMAP 邮件），支持按笔记本白名单精细授权、多维表格公式/自动化读写及附件读取下载。",
+          "内置 Remote MCP 与开放外部连接器协议，支持按笔记本白名单精细授权、多维表格公式/自动化读写及附件读取下载。",
           "桌面端通过 ACP 直连 11 款本机 Agent（Codex、Claude Code、Antigravity、OpenCode、OpenClaw 等），侧边栏即可切换模型与思考强度。",
           "常驻 AI 伴侣侧边栏支持向导式 BYOK（OpenAI、Claude、Gemini 等）与加密自定义请求头，随时总结、润色、翻译与分段续写。",
         ],
@@ -251,8 +262,8 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
           desc: "支持独立 Excalidraw 无限白板与正文内嵌白板块，同时提供原生画布海报笔记与 AI 信息图，双击即改封面配图。",
         },
         plugins: {
-          title: "官方/社区插件市场与无代码主题",
-          desc: "内置官方待办（EdgeEver Tasks）与 AI RSS 订阅插件；通过 @edgeever/plugin-api 扩展侧边栏、任务查询与本地 ACP AI 路由，并用 JSON 主题跨端定制外观。",
+          title: "官方插件市场、自动同步与无代码主题",
+          desc: "内置官方插件市场并支持 GitHub / Manifest 一键安装，已安装插件及启停状态在 Web 与桌面端自动同步（内置 EdgeEver Tasks、EdgeEver AI Memory 等官方插件）；通过 @edgeever/plugin-api 扩展能力并用 JSON 主题定制外观。",
         },
         math: {
           title: "数学公式与代码高亮",
@@ -265,8 +276,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "完全免费，自由部署",
-      subheading: "无订阅墙、无功能阉割。同一套开源代码，按你的习惯选择托管方式。",
+      heading: "开始使用",
+      subheading: "核心功能 100% 开源一致，数据随时无损互通。按你的习惯选择官方托管云或免费自托管。",
+      cloud: {
+        title: "官方托管云",
+        badge: "开箱即用 · 零配置",
+        tagline: "不想折腾 Cloudflare、绑卡开 R2、个人域名或 VPS？登录即享全端实时同步与稳定托管。",
+        points: [
+          "1 分钟开通独立云端空间，全平台客户端不限设备实时同步",
+          "Pro 10 GB / Ultra 50 GB 附件空间（单文件 1 GiB）与独立公开分享域",
+          "云端防误删与时间点恢复，历史付费用户到期永不自动删数据",
+          "绝不锁定数据，随时一键无损导出迁回自托管，直接支持开源持续维护",
+        ],
+        unit: "/ 年起",
+        priceNote: "提供永久 Free 免费版 · 单次年付绝不自动续费 · 14 天全额退款",
+        cta: "免费开始使用",
+        secondaryCta: "查看完整方案与定价",
+      },
       cloudflare: {
         title: "Cloudflare 自托管",
         badge: "推荐 · 零服务器",
@@ -310,8 +336,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       links: {
         github: "GitHub 仓库",
         telegram: "Telegram 交流群",
-        roadmap: "公开路线图",
-        demo: "在线演示",
+        cloud: "官方托管云",
       },
       techHeading: "基于现代且高效的技术栈构建",
     },
@@ -323,24 +348,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "開源雲端筆記",
       headlineSuffix: "",
       subtitle:
-        "支援多端瞬時同步，保留經典三欄效率，內建多維表格、白板、圖表與原生 MCP / ACP。免費部署於 Cloudflare，或用 Docker 自託管。",
+        "多端瞬時同步，經典三欄體驗，內建多維表格、白板、圖表與原生 MCP / ACP。開箱即用，亦可自託管於 Cloudflare 或 Docker。",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + 本機 SQLite，支援多視窗與本機 ACP", cta: "下載 macOS 版" },
         { id: "windows", label: "Windows", caption: "x64 用戶端，支援檔案總管右鍵傳送與自動更新", cta: "下載 Windows 版" },
         { id: "linux", label: "Linux", caption: "x64 AppImage Preview，支援離線鏡像與自動更新", cta: "下載 Linux 版" },
         { id: "ios", label: "iOS", caption: "原生 SwiftUI 架構，支援系統分享剪藏與離線編輯", cta: "前往 App Store" },
         { id: "android", label: "Android", caption: "Google Play 與簽名 APK，支援離線編輯與文章剪藏", cta: "前往 Google Play" },
-        { id: "web", label: "Web", caption: "免安裝瀏覽器工作台，響應式 PWA 隨時開啟即寫", cta: "開啟線上演示", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "免安裝瀏覽器工作台，登入即刻全端同步", cta: "開啟網頁版" },
         { id: "clipper", label: "剪藏外掛", caption: "Chrome / Edge / Firefox 全上架，支援 20+ 平台深度解析", cta: "安裝瀏覽器外掛" },
       ],
-      demoCta: "體驗線上演示",
+      cloudCta: "免費使用",
+      pricingLinkLabel: "查看方案與定價",
       deployCta: "一鍵 AI 部署",
       migrationCta: "第三方筆記一鍵匯入",
       migrationSub: "支援 Evernote、Obsidian、Notion、思源、flomo、Joplin、Word（.docx）、Markdown 與 CSV / XLSX",
       trustItems: [
         { title: "100% 開源", sub: "AGPL-3.0 授權 · 架構透明" },
         { title: "不限裝置數", sub: "全平台用戶端 · 離線 SQLite" },
-        { title: "零伺服器門檻", sub: "Cloudflare 免費額度 / Docker" },
+        { title: "雲端或自託管", sub: "官方託管雲 · Cloudflare · Docker" },
       ],
       iosNotice: "註：iOS 用戶端需使用非中國大陸區 Apple ID 從 App Store 下載。",
     },
@@ -366,7 +392,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "AI 原生，雙協定深度協同",
         bullets: [
-          "內建 Remote MCP 與外部連接器（Notion、飛書文件、IMAP 郵件），支援依筆記本白名單授權、多維表格公式/自動化讀寫與附件讀取下載。",
+          "內建 Remote MCP 與開放外部連接器協議，支援依筆記本白名單授權、多維表格公式/自動化讀寫與附件讀取下載。",
           "桌面端透過 ACP 直連 11 款本機 Agent（Codex、Claude Code、Antigravity、OpenCode、OpenClaw 等），側邊欄即可切換模型與思考強度。",
           "常駐 AI 伴侶側邊欄支援精靈式 BYOK（OpenAI、Claude、Gemini 等）與加密自訂請求標頭，隨時摘要、潤飾、翻譯與分段續寫。",
         ],
@@ -443,8 +469,8 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
           desc: "支援獨立 Excalidraw 無限白板與內文嵌入白板區塊，另提供原生海報畫布與 AI 資訊圖，雙擊即可編修。",
         },
         plugins: {
-          title: "官方/社群外掛市集與無程式碼主題",
-          desc: "內建官方待辦（EdgeEver Tasks）與 AI RSS 訂閱外掛；透過 @edgeever/plugin-api 擴充側邊欄、任務查詢與本機 ACP AI 路由，並以 JSON 主題跨端同步外觀。",
+          title: "官方外掛市集、自動同步與無程式碼主題",
+          desc: "內建官方外掛市集並支援 GitHub / Manifest 一鍵安裝，已安裝外掛與啟停狀態在 Web 與桌面端自動同步（內建 EdgeEver Tasks、EdgeEver AI Memory 等官方外掛）；透過 @edgeever/plugin-api 擴充能力並以 JSON 主題自訂外觀。",
         },
         math: {
           title: "數學公式與程式碼高亮",
@@ -457,8 +483,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "完全免費，自由部署",
-      subheading: "無訂閱牆、無功能閹割。同一套開源程式碼，依你的習慣選擇託管方式。",
+      heading: "開始使用",
+      subheading: "核心功能 100% 開源一致，資料隨時無損互通。依你的習慣選擇官方託管雲或免費自託管。",
+      cloud: {
+        title: "官方託管雲",
+        badge: "開箱即用 · 零設定",
+        tagline: "不想折騰 Cloudflare、綁卡開 R2、個人網域或 VPS？登入即享全端即時同步與穩定託管。",
+        points: [
+          "1 分鐘開通獨立雲端空間，全平台用戶端不限裝置即時同步",
+          "Pro 10 GB / Ultra 50 GB 附件空間（單檔 1 GiB）與獨立公開分享網域",
+          "雲端防誤刪與時間點恢復，歷史付費使用者到期永不自動刪資料",
+          "絕不鎖定資料，隨時一鍵無損匯出遷回自託管，直接支持開源持續維護",
+        ],
+        unit: "/ 年起",
+        priceNote: "提供永久 Free 免費版 · 單次年付絕不自動續費 · 14 天全額退款",
+        cta: "免費開始使用",
+        secondaryCta: "查看完整方案與定價",
+      },
       cloudflare: {
         title: "Cloudflare 自託管",
         badge: "推薦 · 零伺服器",
@@ -502,8 +543,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       links: {
         github: "GitHub 儲存庫",
         telegram: "Telegram 交流群",
-        roadmap: "公開路線圖",
-        demo: "線上演示",
+        cloud: "官方託管雲",
       },
       techHeading: "基於現代且高效的技術棧構建",
     },
@@ -515,24 +555,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "cloud notes",
       headlineSuffix: "",
       subtitle:
-        "Instant all-platform sync in a classic three-pane workspace, with rich visual notes and native MCP & ACP. Free on Cloudflare or self-hosted via Docker.",
+        "Instant all-platform sync in a classic three-pane workspace, with rich visual notes and native MCP & ACP. Ready out of the box, or self-hosted on Cloudflare or Docker.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + local SQLite, multi-window & native ACP", cta: "Download for macOS" },
         { id: "windows", label: "Windows", caption: "Windows x64 desktop client with local SQLite & auto-updates", cta: "Download for Windows" },
         { id: "linux", label: "Linux", caption: "Linux x64 AppImage Preview with offline mirror & updates", cta: "Download for Linux" },
         { id: "ios", label: "iOS", caption: "Native SwiftUI app with share-sheet clipping & offline edits", cta: "Get on App Store" },
         { id: "android", label: "Android", caption: "Google Play & signed APK with offline editing & share sheet", cta: "Get on Google Play" },
-        { id: "web", label: "Web", caption: "Full responsive browser workspace — zero setup to try", cta: "Try Live Demo", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Full responsive browser workspace with instant sync", cta: "Open Web App" },
         { id: "clipper", label: "Clipper", caption: "Chrome, Edge & Firefox extensions with 20+ site parsers", cta: "Install Web Clipper" },
       ],
-      demoCta: "Try Live Demo",
+      cloudCta: "Start Free",
+      pricingLinkLabel: "View Pricing",
       deployCta: "Deploy with AI",
       migrationCta: "Migrate from third-party apps",
       migrationSub: "One-click import from Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown & CSV / XLSX",
       trustItems: [
         { title: "100% Open Source", sub: "AGPL-3.0 · Transparent stack" },
         { title: "Unlimited Devices", sub: "Native apps · Offline SQLite" },
-        { title: "Zero-Cost Hosting", sub: "Cloudflare Free Tier or Docker" },
+        { title: "Cloud or Self-Hosted", sub: "Official Cloud · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -558,7 +599,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "AI-native collaboration",
         bullets: [
-          "Built-in Remote MCP with per-notebook whitelists, table view/formula/automation read/write, attachment downloads, plus Notion, Feishu Docs, and IMAP email connectors.",
+          "Built-in Remote MCP with per-notebook whitelists, table view/formula/automation read/write, attachment downloads, and an open external connector protocol.",
           "Desktop ACP drives 11 local agents—Codex, Claude Code, Antigravity, OpenCode, OpenClaw, and more—with model and thinking-level controls right in the sidebar.",
           "Companion AI sidebar with guided BYOK setup (OpenAI, Anthropic, Gemini & custom endpoints), encrypted custom headers, summaries, edits, and translations.",
         ],
@@ -635,8 +676,8 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
           desc: "Create standalone Excalidraw whiteboards or embed canvas blocks directly inside notes, alongside editable canvas posters and AI infographics.",
         },
         plugins: {
-          title: "Official Plugins & Codeless Themes",
-          desc: "Ships with EdgeEver Tasks and EdgeEver AI RSS; extend sidebars, task queries, and desktop ACP AI routing via @edgeever/plugin-api, or style with JSON themes.",
+          title: "Official Plugin Marketplace, Auto-Sync & Themes",
+          desc: "Built-in official plugin marketplace with one-click GitHub or Manifest install, auto-syncing installed plugins and enabled state across web and desktop (with official plugins like EdgeEver Tasks and EdgeEver AI Memory); extend via @edgeever/plugin-api and JSON themes.",
         },
         math: {
           title: "Math Formulas & Code",
@@ -649,8 +690,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Free & self-hosted",
-      subheading: "Zero subscription fees and zero locked features. Run the exact same open-source stack where you want.",
+      heading: "Get started",
+      subheading: "100% feature parity across Official Cloud and self-hosting, with lossless data migration anytime.",
+      cloud: {
+        title: "Official Cloud",
+        badge: "Zero Setup · Managed",
+        tagline: "Skip Cloudflare setup, R2 billing cards, custom domains, or VPS management—sign in and sync instantly.",
+        points: [
+          "Private isolated workspace ready in ~1 minute across unlimited devices",
+          "10 GB (Pro) / 50 GB (Ultra) storage (1 GiB/file) & isolated public share domain",
+          "Cloud recovery backups — paid users’ data is never auto-deleted after expiry",
+          "Zero lock-in: export losslessly to self-hosting anytime while funding open source",
+        ],
+        unit: "/ year",
+        priceNote: "Includes permanent Free tier · One-time annual pass, zero auto-renewal · 14-day refund",
+        cta: "Start Free",
+        secondaryCta: "View full plans & pricing",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Recommended · Zero VPS",
@@ -694,8 +750,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       links: {
         github: "GitHub",
         telegram: "Telegram",
-        roadmap: "Roadmap",
-        demo: "Live Demo",
+        cloud: "Official Cloud",
       },
       techHeading: "Built with a modern, efficient technology stack",
     },
@@ -707,24 +762,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "open source",
       headlineSuffix: " con IA",
       subtitle:
-        "Sincronización instantánea multiplataforma en un espacio clásico de tres paneles, con notas visuales y MCP / ACP nativos. Gratis en Cloudflare o con Docker.",
+        "Sincronización instantánea multiplataforma en un espacio clásico de tres paneles, con notas visuales y MCP / ACP nativos. Listo para usar al instante, o autohospedado en Cloudflare o Docker.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + SQLite local, multiventana y ACP nativo", cta: "Descargar para macOS" },
         { id: "windows", label: "Windows", caption: "Cliente x64 con SQLite local y actualizaciones automáticas", cta: "Descargar para Windows" },
         { id: "linux", label: "Linux", caption: "AppImage x64 Preview con copia offline y actualizaciones", cta: "Descargar para Linux" },
         { id: "ios", label: "iOS", caption: "App nativa SwiftUI con guardado compartido y edición offline", cta: "Abrir en App Store" },
         { id: "android", label: "Android", caption: "Google Play y APK firmado con edición offline y captura", cta: "Abrir en Google Play" },
-        { id: "web", label: "Web", caption: "Espacio de trabajo completo en el navegador sin instalación", cta: "Probar demo en vivo", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Espacio completo en el navegador con sincronización instantánea", cta: "Abrir versión web" },
         { id: "clipper", label: "Clipper", caption: "Extensiones para Chrome, Edge y Firefox con 20+ sitios", cta: "Instalar Web Clipper" },
       ],
-      demoCta: "Probar demo en vivo",
+      cloudCta: "Probar gratis",
+      pricingLinkLabel: "Ver precios",
       deployCta: "Desplegar con IA",
       migrationCta: "Migrar desde otras apps",
       migrationSub: "Importación en un clic desde Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown y CSV / XLSX",
       trustItems: [
         { title: "100% Código Abierto", sub: "AGPL-3.0 · Arquitectura abierta" },
         { title: "Sin límite de dispositivos", sub: "Apps nativas · SQLite offline" },
-        { title: "Despliegue gratuito", sub: "Cloudflare gratis o Docker" },
+        { title: "Cloud o autoalojado", sub: "Cloud oficial · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -750,7 +806,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "Colaboración nativa con IA",
         bullets: [
-          "Remote MCP con permisos por cuaderno, lectura/escritura de fórmulas y automatizaciones de tablas, descarga de adjuntos y conectores Notion, Feishu Docs e IMAP.",
+          "Remote MCP con permisos por cuaderno, lectura/escritura de fórmulas y automatizaciones de tablas, descarga de adjuntos y protocolo abierto de conectores externos.",
           "ACP en escritorio conecta 11 agentes locales (Codex, Claude Code, Antigravity, OpenCode, OpenClaw y más) con selector de modelo y nivel de razonamiento.",
           "Barra lateral de IA BYOK guiada (OpenAI, Claude, Gemini) con encabezados personalizados cifrados para resumir, corregir y traducir.",
         ],
@@ -794,7 +850,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "Web Clipper para 20+ plataformas", desc: "Captura limpia para WeChat, X, Reddit, GitHub, LINUX DO, Appinn Forum, USCardForum, Blizzard, Figma, Shopify, YouTube, Medium, Substack, Feishu y más." },
         tables: { title: "Tablas IA de 6 vistas, fórmulas y formularios", desc: "Tablas con vistas Tabla, Tablero, Calendario, Galería, Lista y Gráfico, fórmulas, automatizaciones, notas de fila, CSV/XLSX y formularios públicos." },
         whiteboard: { title: "Pizarras, lienzos incrustados y pósteres", desc: "Pizarras infinitas Excalidraw independientes o incrustadas en notas, más pósteres editables e infografías IA." },
-        plugins: { title: "Plugins oficiales y temas sin código", desc: "Incluye EdgeEver Tasks y EdgeEver AI RSS; amplía con @edgeever/plugin-api (con enrutamiento ACP en escritorio) y temas JSON." },
+        plugins: { title: "Marketplace oficial, auto-sync y temas sin código", desc: "Marketplace oficial integrado e instalación en un clic desde GitHub o Manifest, sincronizando automáticamente plugins y su estado entre web y escritorio (con EdgeEver Tasks y EdgeEver AI Memory); amplía con @edgeever/plugin-api y temas JSON." },
         math: {
           title: "Fórmulas matemáticas y código",
           desc: "Renderizado nativo KaTeX y resaltado de sintaxis preservando el código fuente.",
@@ -806,8 +862,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Gratis y autohospedado",
-      subheading: "Sin cuotas ni funciones bloqueadas. El mismo código abierto donde tú prefieras.",
+      heading: "Primeros pasos",
+      subheading: "100% paridad funcional entre Cloud oficial y autoalojamiento, con migración sin pérdidas en cualquier momento.",
+      cloud: {
+        title: "Cloud oficial",
+        badge: "Sin configuración · Gestionado",
+        tagline: "Evita configurar Cloudflare, tarjeta para R2, dominios propios o VPS: inicia sesión y sincroniza al instante.",
+        points: [
+          "Espacio privado aislado listo en 1 minuto en dispositivos ilimitados",
+          "10 GB (Pro) / 50 GB (Ultra) y dominio aislado para enlaces públicos",
+          "Copias de recuperación en la nube: tus datos de pago nunca se borran al vencer",
+          "Sin bloqueo: exporta y migra a autoalojamiento cuando quieras",
+        ],
+        unit: "/ año",
+        priceNote: "Incluye plan Free permanente · Pase anual sin renovación automática · Reembolso 14 días",
+        cta: "Empezar gratis",
+        secondaryCta: "Ver todos los planes y precios",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Recomendado · Sin VPS",
@@ -848,7 +919,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "Explora 20 casos reales, guías de migración o únete a nuestra comunidad abierta.",
       showcaseCta: "Ver 20 casos reales con capturas",
       comparisonCta: "Comparativa de apps de notas open source",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "Hoja de ruta", demo: "Demo en vivo" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "EdgeEver Cloud" },
       techHeading: "Construido con una pila tecnológica moderna y eficiente",
     },
   },
@@ -859,24 +930,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "Cloud-Notizen",
       headlineSuffix: "",
       subtitle:
-        "Sofortige Multi-Device-Synchronisation im klassischen Drei-Spalten-Layout, mit visuellen Notizen sowie nativem MCP & ACP. Kostenlos auf Cloudflare oder per Docker.",
+        "Sofortige Multi-Device-Synchronisation im klassischen Drei-Spalten-Layout, mit visuellen Notizen sowie nativem MCP & ACP. Sofort einsatzbereit oder selbst gehostet auf Cloudflare oder Docker.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + lokales SQLite, Multi-Window & natives ACP", cta: "Für macOS laden" },
         { id: "windows", label: "Windows", caption: "Windows-x64-Client mit lokalem SQLite & Auto-Updates", cta: "Für Windows laden" },
         { id: "linux", label: "Linux", caption: "Linux-x64-AppImage Preview mit Offline-Spiegel & Updates", cta: "Für Linux laden" },
         { id: "ios", label: "iOS", caption: "Native SwiftUI-App mit Share-Sheet & Offline-Bearbeitung", cta: "Im App Store laden" },
         { id: "android", label: "Android", caption: "Google Play & signierte APK mit Offline-Bearbeitung", cta: "Bei Google Play" },
-        { id: "web", label: "Web", caption: "Vollständiger Browser-Arbeitsbereich ohne Installation", cta: "Live-Demo öffnen", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Vollständiger Browser-Arbeitsbereich mit Sofort-Sync", cta: "Web-App öffnen" },
         { id: "clipper", label: "Clipper", caption: "Erweiterungen für Chrome, Edge & Firefox mit 20+ Parsern", cta: "Web Clipper installieren" },
       ],
-      demoCta: "Live-Demo testen",
+      cloudCta: "Kostenlos testen",
+      pricingLinkLabel: "Preise ansehen",
       deployCta: "Mit KI deployen",
       migrationCta: "Aus anderen Apps migrieren",
       migrationSub: "Ein-Klick-Import aus Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown & CSV / XLSX",
       trustItems: [
         { title: "100% Open Source", sub: "AGPL-3.0 · Offene Architektur" },
         { title: "Ohne Gerätelimit", sub: "Native Apps · Offline-SQLite" },
-        { title: "Kostenlos betreibbar", sub: "Cloudflare Free Tier / Docker" },
+        { title: "Cloud oder Self-Hosted", sub: "Official Cloud · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -902,7 +974,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "KI-native Zusammenarbeit",
         bullets: [
-          "Remote MCP mit Notizbuch-Whitelists, Tabellen-Formeln/-Automatisierungen, Anhang-Downloads sowie Konnektoren für Notion, Feishu Docs und IMAP.",
+          "Remote MCP mit Notizbuch-Whitelists, Tabellen-Formeln/-Automatisierungen, Anhang-Downloads sowie einem offenen Protokoll für externe Konnektoren.",
           "Desktop-ACP steuert 11 lokale Agenten (Codex, Claude Code, Antigravity, OpenCode, OpenClaw u. a.) inkl. Modell- und Denkintensitäts-Auswahl.",
           "Begleitende KI-Seitenleiste mit geführtem BYOK-Setup (OpenAI, Claude, Gemini) und verschlüsselten benutzerdefinierten Headern.",
         ],
@@ -946,7 +1018,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "Web Clipper für 20+ Plattformen", desc: "Strukturierte Parser für WeChat, X, Reddit, GitHub, LINUX DO, Appinn Forum, USCardForum, Blizzard-Foren, Figma, Shopify, YouTube, Medium, Substack, Feishu u. v. m." },
         tables: { title: "6-Ansichten-KI-Tabellen, Formeln & Formulare", desc: "Tabelle, Kanban, Kalender, Galerie, Liste & Diagramm mit Formeln, Automatisierung, Zeilennotizen, CSV/XLSX-Import/-Export und öffentlichen Formularen." },
         whiteboard: { title: "Whiteboards, Inline-Canvas & Poster", desc: "Eigenständige Excalidraw-Whiteboards oder direkt in Notizen eingebettete Zeichenblöcke plus Poster-Notizen und KI-Infografiken." },
-        plugins: { title: "Offizielle Plugins & No-Code-Themes", desc: "Enthält EdgeEver Tasks & EdgeEver AI RSS; erweiterbar über @edgeever/plugin-api (inkl. Desktop-ACP-Routing) und JSON-Themes." },
+        plugins: { title: "Offizieller Marktplatz, Auto-Sync & Themes", desc: "Integrierter offizieller Plugin-Marktplatz mit 1-Klick-Installation via GitHub/Manifest und automatischem Sync zwischen Web und Desktop (inkl. EdgeEver Tasks & EdgeEver AI Memory); erweiterbar per @edgeever/plugin-api und JSON-Themes." },
         math: {
           title: "Mathematische Formeln & Code",
           desc: "Klare KaTeX-Formeln und Syntax-Highlighting mit vollständig erhaltenem Quelltext.",
@@ -958,8 +1030,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Kostenlos & selbst gehostet",
-      subheading: "Kein Abo, keine Paywall. Derselbe Open-Source-Stack genau dort, wo du ihn betreiben willst.",
+      heading: "Erste Schritte",
+      subheading: "100 % Funktionsgleichheit zwischen Official Cloud und Self-Hosting – jederzeit verlustfrei wechselbar.",
+      cloud: {
+        title: "Official Cloud",
+        badge: "Ohne Einrichtung · Managed",
+        tagline: "Keine Cloudflare-Konfiguration, keine Karte für R2, keine eigene Domain oder VPS – einfach anmelden und starten.",
+        points: [
+          "Isolierter privater Arbeitsbereich in 1 Minute auf unbegrenzten Geräten",
+          "10 GB (Pro) / 50 GB (Ultra) Speicher & isolierte Freigabe-Domain",
+          "Verwaltete Cloud-Backups – Daten zahlender Nutzer werden nie gelöscht",
+          "Kein Lock-in: jederzeit verlustfrei exportieren oder selbst hosten",
+        ],
+        unit: "/ Jahr",
+        priceNote: "Dauerhafter Free-Tarif inklusive · Einmal-Jahrespass ohne Auto-Abo · 14 Tage Geld-zurück",
+        cta: "Kostenlos starten",
+        secondaryCta: "Alle Tarife & Preise ansehen",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Empfohlen · Ohne VPS",
@@ -1000,7 +1087,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "Entdecke 20 echte Praxisbeispiele, Migrationshilfen oder tausche dich auf GitHub und Telegram aus.",
       showcaseCta: "20 echte Praxisbeispiele ansehen",
       comparisonCta: "Vergleich von Open-Source-Notiz-Apps",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "Roadmap", demo: "Live-Demo" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "EdgeEver Cloud" },
       techHeading: "Entwickelt mit einem modernen und effizienten Technologie-Stack",
     },
   },
@@ -1011,24 +1098,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "natives IA",
       headlineSuffix: "",
       subtitle:
-        "Synchronisation instantanée sur tous vos appareils dans un espace à trois volets, avec notes visuelles et MCP / ACP natifs. Gratuit sur Cloudflare ou Docker.",
+        "Synchronisation instantanée sur tous vos appareils dans un espace à trois volets, avec notes visuelles et MCP / ACP natifs. Prêt à l'emploi, ou auto-hébergé sur Cloudflare ou Docker.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + SQLite local, multi-fenêtres et ACP natif", cta: "Télécharger pour macOS" },
         { id: "windows", label: "Windows", caption: "Client Windows x64 avec SQLite local et mises à jour auto", cta: "Télécharger pour Windows" },
         { id: "linux", label: "Linux", caption: "AppImage x64 Preview avec mode hors ligne et mises à jour", cta: "Télécharger pour Linux" },
         { id: "ios", label: "iOS", caption: "App native SwiftUI avec feuille de partage et édition hors ligne", cta: "Ouvrir l’App Store" },
         { id: "android", label: "Android", caption: "Google Play et APK signé avec édition hors ligne", cta: "Ouvrir Google Play" },
-        { id: "web", label: "Web", caption: "Espace complet dans le navigateur, prêt sans installation", cta: "Essayer la démo", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Espace complet dans le navigateur avec synchronisation instantanée", cta: "Ouvrir l’app web" },
         { id: "clipper", label: "Clipper", caption: "Extensions Chrome, Edge et Firefox pour 20+ plateformes", cta: "Installer le Web Clipper" },
       ],
-      demoCta: "Essayer la démo",
+      cloudCta: "Essayer gratuitement",
+      pricingLinkLabel: "Voir les tarifs",
       deployCta: "Déployer avec l’IA",
       migrationCta: "Migrer depuis d’autres outils",
       migrationSub: "Import en un clic depuis Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown et CSV / XLSX",
       trustItems: [
         { title: "100% Open Source", sub: "AGPL-3.0 · Code transparent" },
         { title: "Appareils illimités", sub: "Apps natives · SQLite hors ligne" },
-        { title: "Hébergement gratuit", sub: "Cloudflare gratuit ou Docker" },
+        { title: "Cloud ou auto-hébergé", sub: "Cloud officiel · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -1054,7 +1142,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "Collaboration IA native",
         bullets: [
-          "Remote MCP avec permissions par carnet, formules/automatisations de tableaux, téléchargement de pièces jointes et connecteurs Notion, Feishu Docs et IMAP.",
+          "Remote MCP avec permissions par carnet, formules/automatisations de tableaux, téléchargement de pièces jointes et protocole ouvert de connecteurs externes.",
           "ACP sur bureau pilote 11 agents locaux (Codex, Claude Code, Antigravity, OpenCode, OpenClaw et plus) avec choix du modèle et du niveau de raisonnement.",
           "Barre latérale IA BYOK guidée (OpenAI, Claude, Gemini) avec en-têtes personnalisés chiffrés pour résumer, relire et traduire.",
         ],
@@ -1098,7 +1186,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "Web Clipper 20+ plateformes", desc: "Extracteurs dédiés pour WeChat, X, Reddit, GitHub, LINUX DO, Appinn Forum, USCardForum, Blizzard, Figma, Shopify, YouTube, Medium, Substack, Feishu et plus." },
         tables: { title: "Tableaux IA 6 vues, formules et formulaires", desc: "Tableau, Kanban, Calendrier, Galerie, Liste et Graphique avec formules, automatisations, notes de ligne, CSV/XLSX et formulaires sans connexion." },
         whiteboard: { title: "Tableaux blancs, canevas intégrés et affiches", desc: "Tableaux blancs Excalidraw autonomes ou intégrés dans les notes, plus affiches éditables et infographies IA." },
-        plugins: { title: "Plugins officiels et thèmes sans code", desc: "Inclut EdgeEver Tasks et EdgeEver AI RSS ; extensible via @edgeever/plugin-api (routage ACP sur bureau) et thèmes JSON." },
+        plugins: { title: "Marketplace officielle, auto-sync et thèmes", desc: "Marketplace officielle intégrée avec installation en un clic depuis GitHub ou Manifest et synchronisation automatique entre web et bureau (avec EdgeEver Tasks et EdgeEver AI Memory) ; extensible via @edgeever/plugin-api et thèmes JSON." },
         math: {
           title: "Formules mathématiques et code",
           desc: "Rendu KaTeX net et coloration syntaxique tout en préservant le code source.",
@@ -1110,8 +1198,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Gratuit et auto-hébergé",
-      subheading: "Aucun abonnement, aucune fonction bridée. Le même socle open source hébergé selon vos choix.",
+      heading: "Premiers pas",
+      subheading: "100 % des fonctionnalités identiques entre Cloud officiel et auto-hébergement, avec migration sans perte.",
+      cloud: {
+        title: "Cloud officiel",
+        badge: "Zéro configuration · Managé",
+        tagline: "Sans configurer Cloudflare, carte R2, domaine ou VPS : connectez-vous et synchronisez immédiatement.",
+        points: [
+          "Espace privé isolé prêt en 1 minute sur appareils illimités",
+          "10 Go (Pro) / 50 Go (Ultra) de stockage et domaine de partage isolé",
+          "Sauvegardes managées — les données des abonnés ne sont jamais effacées",
+          "Zéro verrouillage : exportez sans perte vers l’auto-hébergement à tout moment",
+        ],
+        unit: "/ an",
+        priceNote: "Offre Free permanente incluse · Pass annuel sans renouvellement auto · Remboursement 14 jours",
+        cta: "Commencer gratuitement",
+        secondaryCta: "Voir tous les tarifs",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Recommandé · Zéro VPS",
@@ -1152,7 +1255,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "Découvrez 20 démonstrations réelles, guides de migration et rejoignez la communauté.",
       showcaseCta: "Voir les 20 démonstrations réelles",
       comparisonCta: "Comparatif des apps de notes open source",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "Feuille de route", demo: "Démo en direct" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "EdgeEver Cloud" },
       techHeading: "Conçu avec une pile technologique moderne et performante",
     },
   },
@@ -1163,24 +1266,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "オープンソースノート",
       headlineSuffix: "",
       subtitle:
-        "全端末の即時同期と定番の 3 ペイン構成。テーブル・ホワイトボード・図解、ネイティブ MCP / ACP を備え、Cloudflare 無料枠または Docker で運用可能。",
+        "全端末の即時同期と定番の 3 ペイン構成。テーブル・ホワイトボード・図解、ネイティブ MCP / ACP を備え、すぐ使い始めることも Cloudflare / Docker でセルフホストすることも可能です。",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + ローカル SQLite、マルチウィンドウ・ACP 対応", cta: "macOS 版をダウンロード" },
         { id: "windows", label: "Windows", caption: "Windows x64 版、ローカル SQLite・自動アップデート対応", cta: "Windows 版をダウンロード" },
         { id: "linux", label: "Linux", caption: "Linux x64 AppImage Preview、オフライン同期対応", cta: "Linux 版をダウンロード" },
         { id: "ios", label: "iOS", caption: "ネイティブ SwiftUI、共有シートからの保存とオフライン編集", cta: "App Store で見る" },
         { id: "android", label: "Android", caption: "Google Play / 署名済み APK、オフライン編集・共有保存対応", cta: "Google Play で見る" },
-        { id: "web", label: "Web", caption: "インストール不要でブラウザからすぐ試せる作業環境", cta: "ライブデモを開く", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "インストール不要、ログインですぐ全端末同期", cta: "Web 版を開く" },
         { id: "clipper", label: "クリッパー", caption: "Chrome / Edge / Firefox 対応、20 以上のサイトを構造化保存", cta: "拡張機能をインストール" },
       ],
-      demoCta: "ライブデモを試す",
+      cloudCta: "無料で試す",
+      pricingLinkLabel: "料金プランを見る",
       deployCta: "AI で簡単デプロイ",
       migrationCta: "他サービスからの移行",
       migrationSub: "Evernote・Obsidian・Notion・SiYuan・flomo・Joplin・Word（.docx）・Markdown・CSV / XLSX を一括インポート",
       trustItems: [
         { title: "100% オープンソース", sub: "AGPL-3.0 · 透明な設計" },
         { title: "端末数の制限なし", sub: "各 OS アプリ · SQLite オフライン" },
-        { title: "維持費ゼロから", sub: "Cloudflare 無料枠 / Docker" },
+        { title: "クラウド / セルフホスト", sub: "公式クラウド · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -1206,7 +1310,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "AI ネイティブな双方向連携",
         bullets: [
-          "ノートブック単位ホワイトリスト対応 Remote MCP（テーブル数式・自動化・添付取得を含む）と Notion・Feishu Docs・IMAP メール連携を標準装備。",
+          "ノートブック単位ホワイトリスト対応 Remote MCP（テーブル数式・自動化・添付取得を含む）とオープンな外部コネクタプロトコルを標準装備。",
           "デスクトップ ACP で Codex・Claude Code・Antigravity・OpenCode・OpenClaw など 11 種のローカル Agent と直結し、モデルや思考レベルを切替可能。",
           "常駐 AI サイドバー（OpenAI / Claude / Gemini 等ウィザード接続・暗号化カスタムヘッダー対応）で要約・校正・翻訳・分割続筆を即実行。",
         ],
@@ -1250,7 +1354,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "20+ プラットフォーム対応クリッパー", desc: "WeChat・X・Reddit・GitHub・LINUX DO・Appinn・USCardForum・Blizzard・Figma・Shopify・YouTube・Medium・Substack・Feishu などに対応。" },
         tables: { title: "6 ビュー AI テーブル・数式自動化 & フォーム", desc: "テーブル・カンバン・カレンダー・ギャラリー・リスト・チャートの 6 ビューに数式・自動化・行ノート・CSV/XLSX 入出力と公開フォームを搭載。" },
         whiteboard: { title: "ホワイトボード・埋め込みキャンバス & ポスター", desc: "独立 Excalidraw ホワイトボードと本文内埋め込みブロックに加え、編集可能なポスターや AI インフォグラフィックを搭載。" },
-        plugins: { title: "公式プラグイン & コード不要テーマ", desc: "EdgeEver Tasks と EdgeEver AI RSS を収録。@edgeever/plugin-api（ローカル ACP ルーティング対応）と JSON テーマで自由に拡張。" },
+        plugins: { title: "公式プラグインマーケット・自動同期・テーマ", desc: "公式プラグインマーケット内蔵＆GitHub／Manifest からワンクリック導入、導入済みプラグインと有効状態を Web・デスクトップ間で自動同期（EdgeEver Tasks、EdgeEver AI Memory 等を収録）。@edgeever/plugin-api と JSON テーマで自由に拡張。" },
         math: {
           title: "数式レンダリング & コード",
           desc: "KaTeX による美しい数式・化学式表示とシンタックスハイライトをソース保持のまま提供。",
@@ -1262,8 +1366,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "完全無料・自由にセルフホスト",
-      subheading: "機能制限も月額課金もなし。同じオープンソース基盤を好きな環境で動かせます。",
+      heading: "はじめに",
+      subheading: "公式クラウドとセルフホスト版は 100% 同一機能。いつでもロスレスで双方向に移行できます。",
+      cloud: {
+        title: "公式クラウド",
+        badge: "設定不要 · マネージド",
+        tagline: "Cloudflare の設定や R2 カード登録、独自ドメイン・VPS 管理は不要。ログインしてすぐ使えます。",
+        points: [
+          "1 分で独立ワークスペースを開設、台数無制限で全端末即時同期",
+          "10 GB（Pro）/ 50 GB（Ultra）容量と独立した公開共有ドメイン",
+          "クラウド復元バックアップ付き、有料ユーザーのデータは期限切れ後も自動削除なし",
+          "ロックインなし：いつでもセルフホストへ移行可能、OSS 開発を直接支援",
+        ],
+        unit: "/ 年〜",
+        priceNote: "永続 Free プラン付き · 自動更新なしの年額パス · 14日間返金保証",
+        cta: "無料で始める",
+        secondaryCta: "料金プランをすべて見る",
+      },
       cloudflare: {
         title: "Cloudflare サーバーレス",
         badge: "おすすめ · サーバー不要",
@@ -1304,7 +1423,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "20 の実機ユースケースや移行ガイドを確認し、GitHub や Telegram で交流しましょう。",
       showcaseCta: "20 の実機ユースケースを見る",
       comparisonCta: "オープンソースノートアプリ比較",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "ロードマップ", demo: "ライブデモ" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "公式クラウド" },
       techHeading: "モダンで効率的な技術スタックで構築",
     },
   },
@@ -1315,24 +1434,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "z AI",
       headlineSuffix: "",
       subtitle:
-        "Błyskawiczna synchronizacja na wszystkich urządzeniach w klasycznym układzie trzech paneli, z notatkami wizualnymi oraz MCP i ACP. Za darmo na Cloudflare lub w Dockerze.",
+        "Błyskawiczna synchronizacja na wszystkich urządzeniach w klasycznym układzie trzech paneli, z notatkami wizualnymi oraz MCP i ACP. Gotowe od razu do użycia lub do samodzielnego hostingu na Cloudflare i w Dockerze.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + lokalny SQLite, wiele okien i natywne ACP", cta: "Pobierz na macOS" },
         { id: "windows", label: "Windows", caption: "Klient Windows x64 z lokalnym SQLite i autoaktualizacją", cta: "Pobierz na Windows" },
         { id: "linux", label: "Linux", caption: "Linux x64 AppImage Preview z trybem offline i aktualizacjami", cta: "Pobierz na Linux" },
         { id: "ios", label: "iOS", caption: "Natywna aplikacja SwiftUI z udostępnianiem i edycją offline", cta: "Pobierz z App Store" },
         { id: "android", label: "Android", caption: "Google Play i podpisany APK z edycją offline", cta: "Pobierz z Google Play" },
-        { id: "web", label: "Web", caption: "Pełna przestrzeń robocza w przeglądarce bez instalacji", cta: "Otwórz demo", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Pełna przestrzeń robocza w przeglądarce z natychmiastową synchronizacją", cta: "Otwórz wersję web" },
         { id: "clipper", label: "Clipper", caption: "Rozszerzenia Chrome, Edge i Firefox z parserami dla 20+ serwisów", cta: "Zainstaluj Web Clipper" },
       ],
-      demoCta: "Wypróbuj demo",
+      cloudCta: "Wypróbuj za darmo",
+      pricingLinkLabel: "Zobacz cennik",
       deployCta: "Wdróż z AI",
       migrationCta: "Migracja z innych aplikacji",
       migrationSub: "Import jednym kliknięciem z Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown i CSV / XLSX",
       trustItems: [
         { title: "100% Open Source", sub: "AGPL-3.0 · Otwarta architektura" },
         { title: "Bez limitu urządzeń", sub: "Natywne aplikacje · Offline SQLite" },
-        { title: "Zerowy koszt startu", sub: "Darmowy Cloudflare lub Docker" },
+        { title: "Cloud lub Self-Hosted", sub: "Oficjalny Cloud · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -1358,7 +1478,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "Natywna współpraca z AI",
         bullets: [
-          "Wbudowane Remote MCP z uprawnieniami per notatnik, formułami i automatyzacjami tabel, pobieraniem załączników oraz konektorami Notion, Feishu Docs i IMAP.",
+          "Wbudowane Remote MCP z uprawnieniami per notatnik, formułami i automatyzacjami tabel, pobieraniem załączników oraz otwartym protokołem zewnętrznych konektorów.",
           "Desktopowy ACP łączy 11 lokalnych agentów (Codex, Claude Code, Antigravity, OpenCode, OpenClaw i inni) z wyborem modelu i poziomu myślenia.",
           "Panel boczny AI z kreatorem BYOK (OpenAI, Claude, Gemini) i szyfrowanymi nagłówkami własnymi do streszczeń, korekty i tłumaczeń.",
         ],
@@ -1402,7 +1522,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "Web Clipper dla 20+ serwisów", desc: "Dedykowane parsery dla WeChat, X, Reddit, GitHub, LINUX DO, Appinn Forum, USCardForum, Blizzard, Figma, Shopify, YouTube, Medium, Substack, Feishu i innych." },
         tables: { title: "6-widokowe tabele AI, formuły i formularze", desc: "Tabela, Tablica, Kalendarz, Galeria, Lista i Wykres z formułami, automatyzacjami, notatkami wierszy, CSV/XLSX i formularzami bez logowania." },
         whiteboard: { title: "Tablice, płótna osadzone i plakaty", desc: "Niezależne tablice Excalidraw lub bloki tablicy w treści notatek oraz edytowalne plakaty i infografiki AI." },
-        plugins: { title: "Oficjalne wtyczki i motywy bez kodu", desc: "Zawiera EdgeEver Tasks i EdgeEver AI RSS; rozszerzaj przez @edgeever/plugin-api (z routingiem ACP na desktopie) i motywy JSON." },
+        plugins: { title: "Oficjalny marketplace, auto-sync i motywy", desc: "Wbudowany oficjalny marketplace z instalacją jednym kliknięciem z GitHuba lub Manifestu i automatyczną synchronizacją między webem a desktopem (z EdgeEver Tasks i EdgeEver AI Memory); rozszerzaj przez @edgeever/plugin-api i motywy JSON." },
         math: {
           title: "Wzory matematyczne i kod",
           desc: "Czytelne wzory KaTeX i podświetlanie składni z zachowaniem pełnego źródła.",
@@ -1414,8 +1534,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Darmowe i samodzielne",
-      subheading: "Bez subskrypcji i ukrytych ograniczeń. Ten sam kod open source tam, gdzie chcesz.",
+      heading: "Pierwsze kroki",
+      subheading: "100% tych samych funkcji w oficjalnym Cloud i self-hostingu, z bezstratną migracją danych w dowolnym momencie.",
+      cloud: {
+        title: "Oficjalny Cloud",
+        badge: "Zero konfiguracji · Zarządzany",
+        tagline: "Bez konfiguracji Cloudflare, karty dla R2, własnej domeny ani VPS — zaloguj się i pisz od razu.",
+        points: [
+          "Izolowana prywatna przestrzeń gotowa w minutę na dowolnej liczbie urządzeń",
+          "10 GB (Pro) / 50 GB (Ultra) przestrzeni i osobna domena udostępniania",
+          "Kopie odzyskiwania w chmurze — dane płatnych kont nigdy nie są usuwane",
+          "Brak blokady: wyeksportuj bezstratnie i przejdź na własny hosting w dowolnej chwili",
+        ],
+        unit: "/ rok",
+        priceNote: "Stały plan Free w cenie · Jednorazowy pakiet roczny bez autoodnawiania · 14 dni zwrotu",
+        cta: "Zacznij za darmo",
+        secondaryCta: "Zobacz pełny cennik",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Polecane · Bez VPS",
@@ -1456,7 +1591,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "Zobacz 20 przykładów na żywo, instrukcje migracji lub dołącz do nas na GitHubie i Telegramie.",
       showcaseCta: "Zobacz 20 przykładów z ekranami",
       comparisonCta: "Porównanie aplikacji notatek open source",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "Mapa drogowa", demo: "Demo na żywo" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "EdgeEver Cloud" },
       techHeading: "Zbudowany na nowoczesnym, wydajnym stosie technologicznym",
     },
   },
@@ -1467,24 +1602,25 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       headlineAccent: "с ИИ",
       headlineSuffix: "",
       subtitle:
-        "Мгновенная синхронизация на всех устройствах в классическом трёхпанельном интерфейсе, визуальные заметки и нативные MCP / ACP. Бесплатно на Cloudflare или в Docker.",
+        "Мгновенная синхронизация на всех устройствах в классическом трёхпанельном интерфейсе, визуальные заметки и нативные MCP / ACP. Готово к работе сразу или для самостоятельного хостинга на Cloudflare и в Docker.",
       platforms: [
         { id: "macos", label: "macOS", caption: "Electron + Rust + локальный SQLite, многооконность и ACP", cta: "Скачать для macOS" },
         { id: "windows", label: "Windows", caption: "Клиент Windows x64 с локальным SQLite и автообновлением", cta: "Скачать для Windows" },
         { id: "linux", label: "Linux", caption: "Linux x64 AppImage Preview с офлайн-режимом и обновлениями", cta: "Скачать для Linux" },
         { id: "ios", label: "iOS", caption: "Нативное приложение SwiftUI с сохранением и офлайн-работой", cta: "Открыть в App Store" },
         { id: "android", label: "Android", caption: "Google Play и подписанный APK с офлайн-редактированием", cta: "Открыть в Google Play" },
-        { id: "web", label: "Web", caption: "Полноценное рабочее пространство в браузере без установки", cta: "Открыть онлайн-демо", badge: "DEMO" },
+        { id: "web", label: "Web", caption: "Полноценное рабочее пространство в браузере с мгновенной синхронизацией", cta: "Открыть веб-версию" },
         { id: "clipper", label: "Клиппер", caption: "Расширения Chrome, Edge и Firefox с парсерами 20+ сайтов", cta: "Установить Web Clipper" },
       ],
-      demoCta: "Открыть онлайн-демо",
+      cloudCta: "Попробовать бесплатно",
+      pricingLinkLabel: "Тарифы",
       deployCta: "Развернуть с ИИ",
       migrationCta: "Перенос из других сервисов",
       migrationSub: "Импорт в один клик из Evernote, Obsidian, Notion, SiYuan, flomo, Joplin, Word (.docx), Markdown и CSV / XLSX",
       trustItems: [
         { title: "100% Open Source", sub: "AGPL-3.0 · Прозрачный код" },
         { title: "Без лимита устройств", sub: "Нативные клиенты · SQLite офлайн" },
-        { title: "Бесплатный запуск", sub: "Cloudflare Free Tier или Docker" },
+        { title: "Cloud или Self-Hosted", sub: "Официальный Cloud · Cloudflare · Docker" },
       ],
       iosNotice: null,
     },
@@ -1510,7 +1646,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         eyebrow: "MCP + ACP",
         title: "Нативная работа с ИИ-агентами",
         bullets: [
-          "Встроенный Remote MCP с правами на уровне блокнотов, формулами и автоматизациями таблиц, скачиванием вложений и коннекторами Notion, Feishu Docs и IMAP.",
+          "Встроенный Remote MCP с правами на уровне блокнотов, формулами и автоматизациями таблиц, скачиванием вложений и открытым протоколом внешних коннекторов.",
           "Десктопный ACP подключает 11 локальных агентов (Codex, Claude Code, Antigravity, OpenCode, OpenClaw и др.) с выбором модели и уровня рассуждения.",
           "Боковая панель ИИ с мастером BYOK (OpenAI, Claude, Gemini) и шифруемыми пользовательскими заголовками для резюме, редактуры и переводов.",
         ],
@@ -1554,7 +1690,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
         clipper: { title: "Веб-клиппер для 20+ сайтов", desc: "Точные парсеры для WeChat, X, Reddit, GitHub, LINUX DO, Appinn Forum, USCardForum, Blizzard, Figma, Shopify, YouTube, Medium, Substack, Feishu и др." },
         tables: { title: "ИИ-таблицы (6 видов), формулы и формы", desc: "Таблица, Канбан, Календарь, Галерея, Список и График с формулами, автоматизациями, заметками строк, CSV/XLSX и формами без входа." },
         whiteboard: { title: "Доски, встроенные холсты и постеры", desc: "Отдельные бесконечные доски Excalidraw или блоки доски внутри заметок, редактируемые постеры и ИИ-инфографика." },
-        plugins: { title: "Официальные плагины и темы без кода", desc: "Включает EdgeEver Tasks и EdgeEver AI RSS; расширение через @edgeever/plugin-api (с маршрутизацией ACP на десктопе) и JSON-темы." },
+        plugins: { title: "Официальный маркетплейс, автосинхронизация и темы", desc: "Встроенный официальный маркетплейс с установкой в один клик с GitHub/Manifest и автосинхронизацией между вебом и десктопом (включая EdgeEver Tasks и EdgeEver AI Memory); расширение через @edgeever/plugin-api и JSON-темы." },
         math: {
           title: "Формулы и подсветка кода",
           desc: "Чёткий рендеринг формул KaTeX и подсветка синтаксиса с сохранением исходного текста.",
@@ -1566,8 +1702,23 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       },
     },
     deploy: {
-      heading: "Бесплатно и на ваших серверах",
-      subheading: "Без подписок и закрытых функций. Один и тот же открытый код в удобной вам инфраструктуре.",
+      heading: "Начало работы",
+      subheading: "100% совпадение функций в официальном Cloud и self-hosted, с переносом данных без потерь в любой момент.",
+      cloud: {
+        title: "Официальный Cloud",
+        badge: "Без настройки · Управляемый",
+        tagline: "Без настройки Cloudflare, привязки карты к R2, своего домена и VPS — войдите и работайте сразу.",
+        points: [
+          "Изолированное рабочее пространство за 1 минуту на любых устройствах",
+          "10 ГБ (Pro) / 50 ГБ (Ultra) хранилища и отдельный домен для публичных ссылок",
+          "Управляемые бэкапы — данные платных пользователей никогда не удаляются",
+          "Без привязки: выгрузите архив и перейдите на self-hosted в любой момент",
+        ],
+        unit: "/ год",
+        priceNote: "Постоянный тариф Free · Разовый годовой пакет без автопродления · Возврат 14 дней",
+        cta: "Начать бесплатно",
+        secondaryCta: "Посмотреть все тарифы",
+      },
       cloudflare: {
         title: "Cloudflare Serverless",
         badge: "Рекомендуем · Без VPS",
@@ -1608,7 +1759,7 @@ export const homeEditorialCopy: Record<SiteLocale, HomeEditorialCopy> = {
       subheading: "Посмотрите 20 реальных примеров, инструкции по миграции и присоединяйтесь к сообществу.",
       showcaseCta: "Смотреть 20 реальных примеров",
       comparisonCta: "Сравнение open-source заметочников",
-      links: { github: "GitHub", telegram: "Telegram", roadmap: "Дорожная карта", demo: "Онлайн-демо" },
+      links: { github: "GitHub", telegram: "Telegram", cloud: "EdgeEver Cloud" },
       techHeading: "Создан на основе современного и производительного технологического стека",
     },
   },

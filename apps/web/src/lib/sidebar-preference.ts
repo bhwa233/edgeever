@@ -1,8 +1,8 @@
-import type { PluginSidebarView } from "@edgeever/plugin-api";
+import type { PluginDockSidebarView } from "@edgeever/plugin-api";
 export type SidebarGroup = "navigation" | "shortcuts";
 
 export const docks = ["sidebar", "right", "bottom", "top", "status", "activity"] as const;
-export type Dock = NonNullable<PluginSidebarView["placement"]>;
+export type Dock = NonNullable<PluginDockSidebarView["placement"]>;
 export type WorkspaceLayout = Record<SidebarGroup | "hidden", string[]> & {
   activeViews?: string[];
   replaceAll?: string;

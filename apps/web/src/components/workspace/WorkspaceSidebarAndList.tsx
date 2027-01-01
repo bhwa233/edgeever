@@ -9,7 +9,7 @@ import {
 } from "react";
 import { getMemoDisplayTitle } from "@edgeever/shared";
 import { useTranslation } from "react-i18next";
-import type { AuthUser, Notebook } from "@edgeever/shared";
+import type { AuthUser, CloudInstanceInfo, Notebook } from "@edgeever/shared";
 import { toggleMobileMemoSelection } from "@edgeever/shared/mobile-ui";
 import { MemoListPane } from "@/components/MemoListPane";
 import type { useWorkspaceMutations } from "@/hooks/useWorkspaceMutations";
@@ -37,14 +37,18 @@ import {
   type MemoView,
   type Pane,
 } from "@/lib/app-helpers";
+import type { usePinnedTags } from "@/lib/pinned-tags";
 import type { EdgeEverRepository } from "@/lib/repository";
 import { cn } from "@/lib/utils";
 import { NotebookPane } from "@/lib/workspace-panes";
+import { PluginSidebarMobileSwitcher } from "@/components/plugins/PluginSidebarMobileSwitcher";
+import { PluginSidebarViewPane } from "@/components/plugins/PluginSidebarViewPane";
 import { PaneLoadingFallback } from "./WorkspaceRightPane";
 
 type WorkspaceSidebarAndListProps = {
   runtime: ReturnType<typeof useWorkspaceRuntimeEffects>;
   prefs: ReturnType<typeof useWorkspacePreferences>;
+  tagPins: ReturnType<typeof usePinnedTags>;
   paneResize: ReturnType<typeof useWorkspacePaneResize>;
   queries: ReturnType<typeof useWorkspaceQueries>;
   mutations: ReturnType<typeof useWorkspaceMutations>;
@@ -57,6 +61,8 @@ type WorkspaceSidebarAndListProps = {
   pullToRefresh: ReturnType<typeof useWorkspacePullToRefresh>;
   authRequired: boolean;
   user: AuthUser | null;
+  cloud?: CloudInstanceInfo | null;
+  cloudReadOnly?: boolean;
   demoMode: boolean;
   isLoggingOut: boolean;
   onLogout: () => void;
@@ -74,6 +80,8 @@ type WorkspaceSidebarAndListProps = {
   isOnline: boolean;
   desktopFocusModeActive: boolean;
   desktopNotebookSidebarCollapsed: boolean;
+  hideSidebarPane: boolean;
+  hideMemoListPane: boolean;
   memoSelectionModeActive: boolean;
   mobileSearchActive: boolean;
   mobileSearchFocusToken: number;
@@ -110,6 +118,7 @@ type WorkspaceSidebarAndListProps = {
 export const WorkspaceSidebarAndList = ({
   runtime,
   prefs,
+  tagPins,
   paneResize,
   queries,
   mutations,
@@ -122,6 +131,8 @@ export const WorkspaceSidebarAndList = ({
   pullToRefresh,
   authRequired,
   user,
+  cloud = null,
+  cloudReadOnly = false,
   demoMode,
   isLoggingOut,
   onLogout,
@@ -139,6 +150,8 @@ export const WorkspaceSidebarAndList = ({
   isOnline,
   desktopFocusModeActive,
   desktopNotebookSidebarCollapsed,
+  hideSidebarPane,
+  hideMemoListPane,
   memoSelectionModeActive,
   mobileSearchActive,
   mobileSearchFocusToken,
@@ -222,16 +235,36 @@ export const WorkspaceSidebarAndList = ({
       <aside
         id="edgeever-notebook-sidebar"
         data-tree-layout={treeMode || undefined}
+        data-plugin-sidebar-view={plugin.activeSidebarViewKey ?? undefined}
+        data-cloud-trial-handled={cloud?.isTrial && cloud?.billingUrl ? "true" : undefined}
         className={cn(
           "edgeever-workspace-sidebar relative min-h-0 overflow-hidden border-r",
-          desktopFocusModeActive
-            ? "hidden"
+          hideSidebarPane
+            ? (desktopFocusModeActive ? "hidden" : visibleActivePane === "notebooks" ? "block lg:hidden" : "hidden lg:hidden")
             : visibleActivePane === "notebooks"
               ? "block lg:block"
               : "hidden lg:block",
         )}
       >
         {(runtime.isDesktop || visibleActivePane === "notebooks") && (
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+            {plugin.sidebarViews.length > 0 ? (
+              <PluginSidebarMobileSwitcher
+                views={plugin.sidebarViews}
+                activeViewKey={plugin.activeSidebarViewKey}
+                onSelectNotes={plugin.closePluginSidebarView}
+                onSelectView={plugin.selectPluginSidebarView}
+              />
+            ) : null}
+            {plugin.activeSidebarView ? (
+              <PluginSidebarViewPane
+                key={plugin.activeSidebarViewKey ?? `${plugin.activeSidebarView.pluginId}:${plugin.activeSidebarView.id}`}
+                host={plugin.pluginHost}
+                view={plugin.activeSidebarView}
+                onClose={plugin.closePluginSidebarView}
+              />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-hidden">
           <Suspense fallback={<PaneLoadingFallback label={t("workspace.loading.notebooks")} />}>
             <PluginTreeContext.Provider value={providers.length ? {
               providers, repository, expansion, options, selectedNote: noteId, search: treeMode ? search : "",
@@ -248,6 +281,8 @@ export const WorkspaceSidebarAndList = ({
               isLoading={queries.notebooksQuery.isLoading}
               authRequired={authRequired}
               user={user}
+              cloud={cloud}
+              cloudReadOnly={cloudReadOnly}
               selectedNotebookId={selection.selectedNotebookId}
               view={memoView}
               canCreateMemo={queries.canCreateMemo}
@@ -284,6 +319,12 @@ export const WorkspaceSidebarAndList = ({
               }}
               onOpenAssets={nav.handleOpenAssets}
               onOpenTags={nav.handleOpenTags}
+              pinnedTags={tagPins.pinnedTags}
+              onLoadTags={() => repository.listTags()}
+              selectedTag={selectedTag}
+              onSelectTag={nav.handleSelectTag}
+              onTogglePinnedTag={tagPins.onTogglePinnedTag}
+              onMovePinnedTag={tagPins.onMovePinnedTag}
               onOpenTemplates={nav.handleOpenTemplates}
               onOpenImport={() => runtime.noteImport.open(undefined, queries.createMemoNotebookId ?? queries.defaultMemoNotebookId ?? "")}
               pluginHost={plugin.pluginHost}
@@ -300,15 +341,18 @@ export const WorkspaceSidebarAndList = ({
             />
             </PluginTreeContext.Provider>
           </Suspense>
+              </div>
+            )}
+          </div>
         )}
-        {!desktopNotebookSidebarCollapsed && (
+        {!hideSidebarPane && !desktopNotebookSidebarCollapsed && (
           <div
             className="absolute inset-y-0 right-0 z-20 hidden w-1.5 touch-none cursor-col-resize transition hover:bg-slate-300/70 focus-visible:bg-slate-400/80 focus-visible:outline-none lg:block"
             role="separator"
             aria-orientation="vertical"
             aria-valuemin={MIN_NOTEBOOK_SIDEBAR_WIDTH_PX}
-            aria-valuemax={rightView === "editor" ? getEditorPaneWidths(runtime.viewportWidth, MAX_NOTEBOOK_SIDEBAR_WIDTH_PX, prefs.memoListWidth).sidebar : MAX_NOTEBOOK_SIDEBAR_WIDTH_PX}
-            aria-valuenow={rightView === "editor" ? paneResize.editorPaneWidths.sidebar : prefs.notebookSidebarWidth}
+            aria-valuemax={!hideMemoListPane ? getEditorPaneWidths(runtime.viewportWidth, MAX_NOTEBOOK_SIDEBAR_WIDTH_PX, prefs.memoListWidth).sidebar : MAX_NOTEBOOK_SIDEBAR_WIDTH_PX}
+            aria-valuenow={!hideMemoListPane ? paneResize.editorPaneWidths.sidebar : prefs.notebookSidebarWidth}
             aria-label={t("workspaceDialogs.resizeNotebookSidebar")}
             tabIndex={0}
             onDoubleClick={prefs.resetNotebookSidebarWidth}
@@ -323,7 +367,7 @@ export const WorkspaceSidebarAndList = ({
           "edgeever-workspace-memo-list relative min-w-0 overflow-hidden border-r",
           desktopFocusModeActive
             ? "hidden"
-            : rightView === "editor"
+            : !hideMemoListPane
               ? (visibleActivePane === "memos" ? "block lg:block" : "hidden lg:block")
               : (visibleActivePane === "memos" ? "block lg:hidden" : "hidden lg:hidden"),
         )}

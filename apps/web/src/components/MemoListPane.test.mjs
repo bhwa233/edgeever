@@ -1,13 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { zhCN } from "../../../../packages/shared/src/i18n/zh-CN.ts";
 import { MemoCard } from "./MemoCard.tsx";
+
+const domGlobals = ["window", "document", "navigator", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT", "matchMedia"];
+const originalGlobals = new Map(domGlobals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+
+const bootstrapWindow = parseHTML("<!DOCTYPE html><html><body></body></html>").window;
+bootstrapWindow.document.oninput = null;
+bootstrapWindow.CompositionEvent = bootstrapWindow.Event;
+globalThis.window = bootstrapWindow;
+globalThis.document = bootstrapWindow.document;
+const { createRoot } = await import("react-dom/client");
+for (const [key, descriptor] of originalGlobals) {
+  if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+  else delete globalThis[key];
+}
 
 const readMemoListPaneSource = () => [
   readFileSync(new URL("./MemoListPane.tsx", import.meta.url), "utf8"),
@@ -17,8 +32,6 @@ const readMemoListPaneSource = () => [
   readFileSync(new URL("./memo-list/useMemoListEffects.ts", import.meta.url), "utf8"),
 ].join("\n");
 
-const domGlobals = ["window", "document", "navigator", "HTMLElement", "IS_REACT_ACT_ENVIRONMENT", "matchMedia"];
-const originalGlobals = new Map(domGlobals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 let mountedRoot;
 
 afterEach(async () => {
@@ -138,6 +151,24 @@ describe("desktop list options menu", () => {
   });
 });
 
+describe("mobile sharing actions", () => {
+  test("keeps note sharing in the desktop context menu", () => {
+    const source = readMemoListPaneSource();
+
+    expect(source).toContain("groups={activeMemoActionGroups}");
+    expect(source).not.toContain('activeMemoActionGroups.filter((group) => group.id !== "share")');
+  });
+
+  test("uses a tooltip for the memo actions sheet close button", () => {
+    const source = readFileSync(new URL("./MemoListMobileSheets.tsx", import.meta.url), "utf8");
+    const sheet = source.split("export const MobileMemoActionsSheet")[1]?.split("export const")[0];
+
+    expect(sheet).toContain("<ButtonTooltip title={t(\"common.close\")}>");
+    expect(sheet).toContain('aria-label={t("common.close")}');
+    expect(sheet).not.toContain('variant="ghost" title={t("common.close")}');
+  });
+});
+
 describe("desktop memo selection mode and modifier guard", () => {
   test("does not enter selection mode on a plain click or double click even if multiSelectKeyDown is stale", async () => {
     const { window } = parseHTML("<html><body><div id='root'></div></body></html>");
@@ -238,5 +269,92 @@ describe("desktop memo selection mode and modifier guard", () => {
     expect(memoListSource).toContain('selectionMode ? t("memoList.clearSelection") : t("memoList.selectMemo")');
     expect(workspaceSource).toContain('window.addEventListener("pointerdown", syncModifierFromPointer, true)');
     expect(workspaceSource).toContain('document.addEventListener("visibilitychange", handleVisibilityChange)');
+  });
+});
+
+describe("memo list search debouncing and IME handling", () => {
+  test("debounces search commits, waits for IME compositionEnd, and clears immediately", () => {
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("./MemoListPane.search.fixture.mjs", import.meta.url))],
+      {
+        cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
+        encoding: "utf8",
+        timeout: 25_000,
+      },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("MemoListPane search debounce and IME scenarios passed");
+  }, 30_000);
+});
+
+describe("compact memo card hover actions", () => {
+  test("centers desktop hover actions against the card rather than a zero-height wrapper when descriptions are shown", async () => {
+    const { window } = parseHTML("<html><body><div id='root'></div></body></html>");
+    window.matchMedia = (query) => ({ matches: query === "(min-width: 1024px)", media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} });
+    globalThis.window = window;
+    globalThis.document = window.document;
+    globalThis.navigator = window.navigator;
+    globalThis.HTMLElement = window.HTMLElement;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const i18n = createInstance();
+    await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
+
+    mountedRoot = createRoot(window.document.getElementById("root"));
+    await act(async () => {
+      mountedRoot.render(
+        createElement(
+          I18nextProvider,
+          { i18n },
+          createElement(
+            TooltipProvider,
+            null,
+            createElement(MemoCard, {
+              memo: {
+                id: "memo-compact-1",
+                notebookId: "nb-1",
+                title: "流程图笔记",
+                excerpt: "第二行描述",
+                createdAt: "2026-12-28T00:00:00.000Z",
+                updatedAt: "2026-12-28T00:00:00.000Z",
+                isPinned: false,
+                isDeleted: false,
+                tags: ["tag1"],
+              },
+              selected: false,
+              checked: false,
+              dragMemoIds: ["memo-compact-1"],
+              isTrashView: false,
+              selectionMode: false,
+              listDensity: "compact",
+              showCompactDescription: true,
+              sortMode: "updated-desc",
+              multiSelectKeyDown: false,
+              onOpen: () => {},
+              onRestore: () => {},
+              onDelete: () => {},
+              onOpenContextMenu: () => {},
+              onOpenSelectionContextMenu: () => {},
+              onOpenSelectionKeyboardContextMenu: () => {},
+              onOpenKeyboardContextMenu: () => {},
+              onToggle: () => {},
+            }),
+          ),
+        ),
+      );
+    });
+
+    const desktopActionsTrigger = window.document.querySelector('[data-memo-id="memo-compact-1"] [data-memo-actions-trigger]');
+    const desktopActionsBar = desktopActionsTrigger?.parentElement;
+    const actionsWrapper = desktopActionsBar?.parentElement;
+    expect(desktopActionsBar).not.toBeNull();
+    expect(actionsWrapper).not.toBeNull();
+    expect(actionsWrapper?.className).toContain("lg:static");
+    expect(desktopActionsBar?.className).toContain("top-1/2");
+    expect(desktopActionsBar?.className).toContain("-translate-y-1/2");
+    expect(desktopActionsBar?.className).not.toContain("top-1.5");
   });
 });

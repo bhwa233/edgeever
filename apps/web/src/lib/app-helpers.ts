@@ -21,6 +21,7 @@ export {
   EDITOR_PHONE_PREVIEW_FOLLOW_STORAGE_KEY,
   EDITOR_PHONE_PREVIEW_STORAGE_KEY,
   EDITOR_TOOLBAR_EXPANDED_STORAGE_KEY,
+  EDITOR_TOOLBAR_VISIBLE_STORAGE_KEY,
   IMAGE_COMPRESSION_STORAGE_KEY,
   MAX_MEMO_LIST_WIDTH_PX,
   MAX_NOTEBOOK_SIDEBAR_WIDTH_PX,
@@ -52,6 +53,7 @@ export {
   readEditorPhonePreviewFollowPreference,
   readEditorPhonePreviewPreference,
   readEditorToolbarExpandedPreference,
+  readEditorToolbarVisiblePreference,
   readImageCompressionPreference,
   readMemoListDensityPreference,
   readMemoListWidthPreference,
@@ -70,6 +72,7 @@ export {
   writeEditorPhonePreviewFollowPreference,
   writeEditorPhonePreviewPreference,
   writeEditorToolbarExpandedPreference,
+  writeEditorToolbarVisiblePreference,
   writeImageCompressionPreference,
   writeMemoListDensityPreference,
   writeMemoListWidthPreference,
@@ -148,6 +151,11 @@ export type AppNoticeDialogState = { title: string; description: string };
 export const isTextEntryTarget = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   Boolean(target.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], .ProseMirror"));
+
+/** Whiteboards and diagrams use Ctrl/Cmd for their own copy, paste and multi-select. */
+export const isCanvasTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  Boolean(target.closest(".edgeever-whiteboard-canvas, .edgeever-diagram-canvas"));
 
 export const getSearchShortcutScope = (selectedMemoId: string | null): "note" | "memo-list" =>
   selectedMemoId ? "note" : "memo-list";

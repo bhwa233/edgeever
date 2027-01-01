@@ -4,7 +4,7 @@ export const plSiteTagline =
 export const plSiteCopy = {
   layout: {
     defaultDescription:
-      "EdgeEver to otwartoźródłowa, natywnie wspierająca AI baza wiedzy i nowoczesna przestrzeń do notatek — alternatywa dla Notion, Obsidian i Evernote. Klasyczny układ trzech paneli (drzewo katalogów · lista notatek · edytor) na macOS, Windows, Linux, iOS, Android i w Web Clipper, z wielowymiarowymi tabelami, natywną współpracą z lokalnymi agentami ACP, paskiem bocznym towarzysza i notatkami z diagramami. Działa w darmowym planie Cloudflare albo w Dockerze.",
+      "EdgeEver to otwartoźródłowa, natywnie wspierająca AI baza wiedzy i przestrzeń do notatek — alternatywa dla Notion, Obsidian i Evernote. Klasyczny układ trzech paneli, tabele wielowymiarowe, natywne MCP i ACP oraz błyskawiczna synchronizacja. Gotowe w oficjalnym Cloud lub za darmo na Cloudflare i w Dockerze.",
     defaultTitle: `EdgeEver - ${plSiteTagline}`,
     imageAlt: "Zrzut ekranu aplikacji do notatek EdgeEver",
     ogLocale: "pl_PL",
@@ -237,7 +237,7 @@ export const plSiteCopy = {
       },
       {
         title: "Aplikacje na wszystkie platformy i synchronizacja wielu urządzeń",
-        summary: "Dostępny na macOS, Windows, iOS, Android, w przeglądarkowym Web Clipper i jako Web/PWA – bez komercyjnych limitów urządzeń.",
+        summary: "Dostępny na macOS, Windows, iOS, Android, w przeglądarkowym Web Clipper i w wersji Web – bez komercyjnych limitów urządzeń.",
         points: [
           "Bez limitu urządzeń: samodzielnie hostowane API eliminuje ograniczenia typu „logowanie na maksymalnie 2 urządzeniach”.",
           "Aplikacja na macOS: Electron + Rust sidecar + SQLite – błyskawiczne działanie lokalne, współpraca przez ACP i synchronizacja offline.",

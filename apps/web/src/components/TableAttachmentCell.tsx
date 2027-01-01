@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, Paperclip, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  readFileSourceModifiedAt,
   TABLE_ATTACHMENT_LIMIT,
   TABLE_MAX_FIELD_WIDTH,
   TABLE_MIN_FIELD_WIDTH,
@@ -13,9 +14,16 @@ import {
   type TableRecord,
 } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { copyImageUrlToClipboard } from "@/lib/clipboard";
-import { toDesktopResourceDownloadUrl, toDesktopResourceUrl } from "@/lib/desktop-resources";
+import { isDesktopResourceRuntime, toDesktopResourceDownloadUrl, toDesktopResourceUrl } from "@/lib/desktop-resources";
+import { formatBytes } from "@/lib/format-bytes";
+import {
+  formatAttachmentTimestamp,
+  loadMissingAttachmentTimestamps,
+  resolveAttachmentTimestamp,
+} from "@/lib/table-attachment-time";
 import type { EdgeEverRepository } from "@/lib/repository";
 
 export type AttachmentUploadState = "uploading" | { error: string };
@@ -23,6 +31,8 @@ export type AttachmentUploadState = "uploading" | { error: string };
 export type TableImagePreviewTarget = {
   src: string;
   alt: string;
+  slides?: readonly { src: string; alt?: string }[];
+  initialIndex?: number;
 };
 
 const ImageViewer = lazy(() =>
@@ -51,6 +61,8 @@ export function TableImagePreview({
           open
           src={image.src}
           alt={image.alt}
+          slides={image.slides}
+          initialIndex={image.initialIndex}
           closeLabel={t("editor.closeImagePreview")}
           viewerLabel={t("editor.imageViewer")}
           zoomInLabel={t("editor.imageZoomIn")}
@@ -112,9 +124,33 @@ export function ColumnResizeHandle({ name, width, preview, commit }: {
     }} />;
 }
 
-const isImageAttachment = (item: TableAttachment) => item.mimeType.toLowerCase().startsWith("image/");
+export const isImageAttachment = (item: TableAttachment) => item.mimeType.toLowerCase().startsWith("image/");
 
-const downloadTableAttachment = (href: string, filename: string) => {
+export const buildTableImagePreviewTarget = (
+  items: readonly TableAttachment[],
+  target: TableAttachment,
+): TableImagePreviewTarget => {
+  const imageSlides = items
+    .filter(isImageAttachment)
+    .map((entry) => ({
+      resourceId: entry.resourceId,
+      src: toDesktopResourceUrl(tableAttachmentUrl(entry.resourceId)),
+      alt: entry.filename,
+    }));
+  const initialIndex = Math.max(
+    0,
+    imageSlides.findIndex((slide) => slide.resourceId === target.resourceId),
+  );
+  const targetHref = toDesktopResourceUrl(tableAttachmentUrl(target.resourceId));
+  return {
+    src: targetHref,
+    alt: target.filename,
+    slides: imageSlides.map(({ src, alt }) => ({ src, alt })),
+    initialIndex,
+  };
+};
+
+export const downloadTableAttachment = (href: string, filename: string) => {
   const anchor = document.createElement("a");
   anchor.href = toDesktopResourceDownloadUrl(href, filename);
   anchor.download = filename;
@@ -147,7 +183,8 @@ export const AttachmentCell = ({
   uploadState: AttachmentUploadState | undefined;
   onUploadState: (state: AttachmentUploadState | undefined) => void;
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const copyTimer = useRef<number | null>(null);
   const uploading = uploadState === "uploading";
@@ -155,12 +192,29 @@ export const AttachmentCell = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<TableImagePreviewTarget | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [, setTimestampVersion] = useState(0);
   const items = attachmentItems(record.cells[field.id] ?? null);
   const limitReached = items.length >= TABLE_ATTACHMENT_LIMIT;
 
   useEffect(() => () => {
     if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
   }, []);
+
+  useEffect(() => {
+    if (items.length === 0 && dialogOpen && !uploading && !uploadError) {
+      setDialogOpen(false);
+    }
+  }, [dialogOpen, items.length, uploadError, uploading]);
+
+  useEffect(() => {
+    if (!dialogOpen || items.length === 0) return;
+    let active = true;
+    void loadMissingAttachmentTimestamps(items, repository).then((changed) => {
+      if (active && changed) setTimestampVersion((value) => value + 1);
+    });
+    return () => { active = false; };
+  }, [dialogOpen, items, repository]);
 
   const copyImage = async (href: string, resourceId: string) => {
     setCopyError(null);
@@ -177,17 +231,23 @@ export const AttachmentCell = ({
     }, 2000);
   };
 
+  const openImagePreview = (item: TableAttachment) => {
+    setPreviewImage(buildTableImagePreviewTarget(items, item));
+  };
+
   const uploadFiles = async (files: FileList | null) => {
     if (!files?.length || readOnly || uploading) return;
     onUploadState("uploading");
     try {
       for (const file of files) {
         const { resource } = await repository.uploadMemoResource(memoId, file);
+        const sourceModifiedAt = resource.sourceModifiedAt ?? readFileSourceModifiedAt(file);
         const added = onAdd({
           resourceId: resource.id,
           filename: resource.filename || file.name,
           mimeType: resource.mimeType || file.type,
           byteSize: resource.byteSize ?? file.size,
+          ...(sourceModifiedAt ? { sourceModifiedAt } : {}),
         });
         if (!added) {
           void repository.deleteResource(resource.id).catch(() => undefined);
@@ -203,127 +263,296 @@ export const AttachmentCell = ({
     }
   };
 
+  const renderAttachmentActions = (
+    item: TableAttachment,
+    href: string,
+    image: boolean,
+    alwaysVisible: boolean,
+  ) => {
+    const copied = copiedId === item.resourceId;
+    return (
+      <>
+        <div className={alwaysVisible ? "flex items-center gap-1" : "hidden items-center gap-1 group-hover/attachment:flex group-focus-within/attachment:flex"}>
+          {image ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label={copied ? t("structuredTable.imageCopied") : t("structuredTable.copyImage")}
+                  onClick={() => { void copyImage(href, item.resourceId); }}
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{copied ? t("structuredTable.imageCopied") : t("structuredTable.copyImage")}</TooltipContent>
+            </Tooltip>
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={t("structuredTable.downloadAttachment", { name: item.filename })}
+                onClick={() => downloadTableAttachment(href, item.filename)}
+              >
+                <Download className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t("structuredTable.downloadAttachment", { name: item.filename })}</TooltipContent>
+          </Tooltip>
+        </div>
+        {!readOnly && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={t("structuredTable.removeAttachment", { name: item.filename })}
+                onClick={() => onRemove(item.resourceId)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t("structuredTable.removeAttachment", { name: item.filename })}</TooltipContent>
+          </Tooltip>
+        )}
+      </>
+    );
+  };
+
+  const viewAllLabel = t("structuredTable.viewAllAttachments", { count: items.length });
   return (
-    <div className="grid-attachments flex min-w-0 flex-col gap-1 px-2">
-      {items.map((item) => {
-        const href = toDesktopResourceUrl(tableAttachmentUrl(item.resourceId));
-        const image = isImageAttachment(item);
-        const openLabel = t("structuredTable.openAttachment", { name: item.filename });
-        const copied = copiedId === item.resourceId;
-        return (
-          <div key={item.resourceId} className="group/attachment flex items-center gap-1">
-            {image ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewImage({ src: href, alt: item.filename })}
-                    className="h-8 w-8 shrink-0 cursor-zoom-in overflow-hidden rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
-                    aria-label={openLabel}
-                  >
-                    <img src={href} alt="" className="h-full w-full object-cover" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{openLabel}</TooltipContent>
-              </Tooltip>
-            ) : (
-              <>
-                <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <a href={href} className="min-w-0 flex-1 truncate text-[13px] text-slate-800 underline-offset-2 hover:underline" target="_blank" rel="noreferrer"><TableMatch text={item.filename} /></a>
-              </>
-            )}
-            <div className="hidden items-center gap-1 group-hover/attachment:flex group-focus-within/attachment:flex">
+    <div className="grid-attachments -mx-2 flex min-w-0 items-start">
+      <div className="attachment-list flex min-w-0 flex-1 flex-col gap-1 px-2">
+        {items.map((item) => {
+          const href = toDesktopResourceUrl(tableAttachmentUrl(item.resourceId));
+          const image = isImageAttachment(item);
+          const openLabel = t("structuredTable.openAttachment", { name: item.filename });
+          return (
+            <div key={item.resourceId} className="attachment-row group/attachment flex items-center gap-1">
               {image ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button
+                    <button
                       type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      aria-label={copied ? t("structuredTable.imageCopied") : t("structuredTable.copyImage")}
-                      onClick={() => { void copyImage(href, item.resourceId); }}
+                      onClick={() => openImagePreview(item)}
+                      className="h-8 w-8 shrink-0 cursor-zoom-in overflow-hidden rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
+                      aria-label={openLabel}
                     >
-                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    </Button>
+                      <img src={href} alt="" className="h-full w-full object-cover" />
+                    </button>
                   </TooltipTrigger>
-                  <TooltipContent>{copied ? t("structuredTable.imageCopied") : t("structuredTable.copyImage")}</TooltipContent>
+                  <TooltipContent>{openLabel}</TooltipContent>
                 </Tooltip>
-              ) : null}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    aria-label={t("structuredTable.downloadAttachment", { name: item.filename })}
-                    onClick={() => downloadTableAttachment(href, item.filename)}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t("structuredTable.downloadAttachment", { name: item.filename })}</TooltipContent>
-              </Tooltip>
+              ) : (
+                <div className="attachment-file flex min-w-0 items-center gap-1">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <a href={href} className="min-w-0 truncate text-[13px] text-slate-800 underline-offset-2 hover:underline" target="_blank" rel="noreferrer"><TableMatch text={item.filename} /></a>
+                </div>
+              )}
+              <div className="attachment-actions ml-auto flex items-center gap-1">
+                {renderAttachmentActions(item, href, image, false)}
+              </div>
             </div>
+          );
+        })}
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          className="sr-only"
+          aria-label={t("structuredTable.addAttachment")}
+          disabled={readOnly || uploading || limitReached}
+          onChange={(event) => { void uploadFiles(event.target.files); }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={`h-8 justify-start px-0 text-xs font-normal text-slate-400 hover:bg-transparent hover:text-slate-700 ${
+            quietEmpty && items.length > 0 && !uploading
+              ? "transition-opacity md:opacity-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100 focus-visible:opacity-100"
+              : ""
+          }`}
+          disabled={readOnly || uploading || limitReached}
+          aria-label={limitReached ? t("structuredTable.attachmentLimit") : t("structuredTable.addAttachment")}
+          onClick={() => inputRef.current?.click()}
+        >
+          {quietEmpty && items.length === 0 && !uploading && !limitReached ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="text-[13px] text-slate-300 dark:text-slate-400/40 md:group-hover/cell:hidden md:group-focus-within/cell:hidden"
+              >
+                —
+              </span>
+              <span className="inline-flex items-center gap-1 md:hidden md:group-hover/cell:inline-flex md:group-focus-within/cell:inline-flex">
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("structuredTable.addAttachment")}
+              </span>
+            </>
+          ) : (
+            <>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="truncate">{uploading ? t("structuredTable.uploading") : limitReached ? t("structuredTable.attachmentLimit") : t("structuredTable.addAttachment")}</span>
+            </>
+          )}
+        </Button>
+        {uploadError ? <p className="text-xs text-rose-600">{uploadError}</p> : null}
+        {copyError ? <p className="text-xs text-rose-600" role="alert">{copyError}</p> : null}
+      </div>
+      {items.length > 1 ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
             <Button
               type="button"
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              aria-label={t("structuredTable.removeAttachment", { name: item.filename })}
-              disabled={readOnly}
-              onClick={() => onRemove(item.resourceId)}
+              variant="soft"
+              size="sm"
+              data-attachment-dialog-trigger=""
+              className="mt-1 mr-2 ml-1 h-6 shrink-0 gap-0 px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground"
+              aria-label={viewAllLabel}
+              onClick={() => setDialogOpen(true)}
             >
-              <X className="h-3.5 w-3.5" />
+              +{items.length - 1}
             </Button>
+          </TooltipTrigger>
+          <TooltipContent>{viewAllLabel}</TooltipContent>
+        </Tooltip>
+      ) : null}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            titleRef.current?.focus();
+          }}
+          onPointerDownOutside={(event) => {
+            if (previewImage) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (previewImage) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (previewImage) {
+              event.preventDefault();
+              setPreviewImage(null);
+            }
+          }}
+          className="max-w-lg gap-3 p-5"
+        >
+          <DialogHeader className="pr-8">
+            <DialogTitle ref={titleRef} tabIndex={-1} className="flex items-center gap-2 text-sm outline-none">
+              <span className="truncate">{field.name}</span>
+              <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+                {t("structuredTable.views.attachmentCount", { count: items.length })}
+              </span>
+            </DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            {items.map((item) => {
+              const href = toDesktopResourceUrl(tableAttachmentUrl(item.resourceId));
+              const image = isImageAttachment(item);
+              const openLabel = t("structuredTable.openAttachment", { name: item.filename });
+              const timestamp = resolveAttachmentTimestamp(item);
+              const formattedTime = timestamp ? formatAttachmentTimestamp(timestamp.iso, i18n.language) : "";
+              return (
+                <div
+                  key={item.resourceId}
+                  className="flex items-center gap-2.5 rounded-md border border-slate-200 bg-slate-50/60 px-2.5 py-2 dark:border-slate-200/70 dark:bg-slate-200/30"
+                >
+                  {image ? (
+                    <>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => openImagePreview(item)}
+                            aria-label={openLabel}
+                            className="size-10 shrink-0 cursor-zoom-in overflow-hidden rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
+                          >
+                            <img src={href} alt="" className="size-full object-cover" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>{openLabel}</TooltipContent>
+                      </Tooltip>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => openImagePreview(item)}
+                          className="block w-full cursor-zoom-in truncate text-left text-[13px] text-slate-800 hover:underline focus-visible:outline-none focus-visible:underline"
+                        >
+                          {item.filename}
+                        </button>
+                        {formattedTime ? (
+                          <div className="truncate text-[11px] tabular-nums text-muted-foreground">
+                            {t(timestamp?.kind === "original" ? "structuredTable.attachmentOriginalTime" : "structuredTable.attachmentUploadedTime", { time: formattedTime })}
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <Paperclip className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block truncate text-[13px] text-slate-800 hover:underline"
+                        >
+                          {item.filename}
+                        </a>
+                        {formattedTime ? (
+                          <div className="truncate text-[11px] tabular-nums text-muted-foreground">
+                            {t(timestamp?.kind === "original" ? "structuredTable.attachmentOriginalTime" : "structuredTable.attachmentUploadedTime", { time: formattedTime })}
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
+                  {item.byteSize ? (
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                      {formatBytes(item.byteSize)}
+                    </span>
+                  ) : null}
+                  {renderAttachmentActions(item, href, image, true)}
+                </div>
+              );
+            })}
           </div>
-        );
-      })}
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        className="sr-only"
-        aria-label={t("structuredTable.addAttachment")}
-        disabled={readOnly || uploading || limitReached}
-        onChange={(event) => { void uploadFiles(event.target.files); }}
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={`h-8 justify-start px-0 text-xs font-normal text-slate-400 hover:bg-transparent hover:text-slate-700 ${
-          quietEmpty && items.length > 0 && !uploading
-            ? "transition-opacity md:opacity-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100 focus-visible:opacity-100"
-            : ""
-        }`}
-        disabled={readOnly || uploading || limitReached}
-        aria-label={limitReached ? t("structuredTable.attachmentLimit") : t("structuredTable.addAttachment")}
-        onClick={() => inputRef.current?.click()}
-      >
-        {quietEmpty && items.length === 0 && !uploading && !limitReached ? (
-          <>
-            <span
-              aria-hidden="true"
-              className="text-[13px] text-slate-300 dark:text-slate-400/40 md:group-hover/cell:hidden md:group-focus-within/cell:hidden"
-            >
-              —
-            </span>
-            <span className="inline-flex items-center gap-1 md:hidden md:group-hover/cell:inline-flex md:group-focus-within/cell:inline-flex">
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              {t("structuredTable.addAttachment")}
-            </span>
-          </>
-        ) : (
-          <>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {uploading ? t("structuredTable.uploading") : limitReached ? t("structuredTable.attachmentLimit") : t("structuredTable.addAttachment")}
-          </>
-        )}
-      </Button>
-      {uploadError ? <p className="text-xs text-rose-600">{uploadError}</p> : null}
-      {copyError ? <p className="text-xs text-rose-600" role="alert">{copyError}</p> : null}
+          {!isDesktopResourceRuntime() && items.length > 0 ? (
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {t("structuredTable.attachmentWebTimeHint")}
+            </p>
+          ) : null}
+          {uploadError ? <p className="text-xs text-rose-600">{uploadError}</p> : null}
+          {copyError ? <p className="text-xs text-rose-600" role="alert">{copyError}</p> : null}
+          {!readOnly && (
+            <div className="flex items-center justify-between pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={uploading || limitReached}
+                onClick={() => inputRef.current?.click()}
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                {uploading ? t("structuredTable.uploading") : limitReached ? t("structuredTable.attachmentLimit") : t("structuredTable.addAttachment")}
+              </Button>
+              <span className="text-[11px] tabular-nums text-muted-foreground">
+                {items.length}/{TABLE_ATTACHMENT_LIMIT}
+              </span>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <TableImagePreview image={previewImage} onClose={() => setPreviewImage(null)} />
     </div>
   );

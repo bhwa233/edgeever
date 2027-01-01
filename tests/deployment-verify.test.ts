@@ -95,6 +95,21 @@ describe("deployment verification", () => {
     expect(() => normalizeDeploymentUrl("file:///tmp/edgeever")).toThrow("must use HTTP(S)");
   });
 
+  test("rejects stale or unknown live D1 migrations while allowing newer schemas", async () => {
+    const verify = (migration?: string) => verifyCloudflareWorkerHealth({
+      deploymentUrl: "https://notes.example.com",
+      minimumMigration: 130,
+      attempts: 1,
+      fetchImpl: async () => Response.json({ ok: true, migration }),
+    });
+    for (const migration of ["0123", "unknown", undefined]) {
+      await expect(verify(migration)).rejects.toThrow("expected at least 130");
+    }
+    for (const migration of ["0130", "0131"]) {
+      expect((await verify(migration)).payload.migration).toBe(migration);
+    }
+  });
+
   test("verifies the live Worker health response", async () => {
     let requestedUrl = "";
     const result = await verifyCloudflareWorkerHealth({

@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Copy, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
-import type { ApiToken, Notebook, TokenNotebookAccess, TokenNotebookAccessLevel } from "@edgeever/shared";
+import { Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import type { ApiToken, McpOAuthGrant, Notebook, TokenNotebookAccess, TokenNotebookAccessLevel } from "@edgeever/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -99,7 +99,7 @@ interface AccessLevelPickerProps {
   onChange: (accessLevel: TokenAccessLevel) => void;
 }
 
-const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: AccessLevelPickerProps & { name?: string }) => {
+export const AccessLevelPicker = ({ value, onChange, name = "token-access-level" }: AccessLevelPickerProps & { name?: string }) => {
   const { t } = useTranslation();
   const options: TokenAccessLevel[] = ["full", "read-only", "custom"];
 
@@ -160,7 +160,7 @@ interface NotebookGrantEditorProps {
   idPrefix: string;
 }
 
-const NotebookGrantEditor = ({ notebooks, draft, onChange, idPrefix }: NotebookGrantEditorProps) => {
+export const NotebookGrantEditor = ({ notebooks, draft, onChange, idPrefix }: NotebookGrantEditorProps) => {
   const { t } = useTranslation();
   const treeRows = useMemo(() => buildNotebookTreeRows(notebooks), [notebooks]);
   const granted = new Set(draft.grantedIds);
@@ -303,29 +303,43 @@ interface TokenListProps {
   availableScopes: string[];
   notebooksById: ReadonlyMap<string, Notebook>;
   newlyCreatedTokenId: string | null;
+  rotatedTokenId: string | null;
+  newlyCreatedTokens: Record<string, string>;
   isLoading: boolean;
   isDeleting: boolean;
+  isRotating: boolean;
   onDelete: (token: ApiToken) => void;
   onEdit: (token: ApiToken) => void;
+  onRotate: (token: ApiToken) => void;
 }
 
-const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId, isLoading, isDeleting, onDelete, onEdit }: TokenListProps) => {
-  const { t } = useTranslation();
-  const [copiedAction, setCopiedAction] = useState<{ tokenId: string; action: "token" | "config" } | null>(null);
+const isTokenExpired = (token: ApiToken) => {
+  if (!token.expiresAt) {
+    return false;
+  }
 
-  const handleCopy = async (token: ApiToken, action: "token" | "config") => {
-    if (!token.token) {
+  const expiresAt = new Date(token.expiresAt).getTime();
+  return Number.isFinite(expiresAt) && expiresAt <= Date.now();
+};
+
+const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId, rotatedTokenId, newlyCreatedTokens, isLoading, isDeleting, isRotating, onDelete, onEdit, onRotate }: TokenListProps) => {
+  const { t } = useTranslation();
+  const [copiedAction, setCopiedAction] = useState<{ token: ApiToken; action: "token" | "config"; stamp: number } | null>(null);
+
+  const handleCopy = async (token: ApiToken, copyableToken: string | null, action: "token" | "config") => {
+    if (!copyableToken) {
       return;
     }
 
-    const value = action === "token" ? token.token : buildMcpRemoteConfig(token.token);
+    const value = action === "token" ? copyableToken : buildMcpRemoteConfig(copyableToken);
     if (!(await copyTextToClipboard(value))) {
       return;
     }
 
-    setCopiedAction({ tokenId: token.id, action });
+    const stamp = Date.now();
+    setCopiedAction({ token, action, stamp });
     window.setTimeout(() => {
-      setCopiedAction((current) => (current?.tokenId === token.id && current.action === action ? null : current));
+      setCopiedAction((current) => (current?.stamp === stamp ? null : current));
     }, 1600);
   };
 
@@ -346,6 +360,8 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 divide-y divide-slate-100 bg-card">
       {tokens.map((token) => {
+        const copyableToken = token.token ?? newlyCreatedTokens[token.id] ?? null;
+        const rotateDisabled = token.isRevoked || isTokenExpired(token);
         const accessLevel = getStoredTokenAccessLevel(token.scopes, availableScopes, token.notebookAccess);
         const accessLabel = accessLevel === "legacy-custom"
           ? t("mcp.accessLevels.legacy-custom.label")
@@ -403,8 +419,11 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                 {token.notebookAccess && token.notebookAccess.length > 0 ? (
                   <span className="text-slate-500">· {t("mcp.notebookAccessLevelSummary", { access: t(`mcp.notebookAccessLevel.${token.notebookAccessLevel}.label`) })}</span>
                 ) : null}
-                {!token.token ? (
+                {!copyableToken ? (
                   <span className="text-amber-600">· {t("mcp.legacyTokenHint")}</span>
+                ) : null}
+                {token.id === rotatedTokenId ? (
+                  <span role="status" className="text-slate-700">· {t("mcp.rotateTokenSuccess")}</span>
                 ) : null}
               </div>
             </div>
@@ -417,11 +436,11 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                       size="sm"
                       variant="outline"
                       className="h-8 gap-1.5 border-slate-200 bg-card px-2.5 text-xs font-normal text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-                      aria-label={token.token ? t("mcp.copyToken") : t("mcp.legacyTokenCannotCopy")}
-                      disabled={token.isRevoked || !token.token}
-                      onClick={() => void handleCopy(token, "token")}
+                      aria-label={copyableToken ? t("mcp.copyToken") : t("mcp.legacyTokenCannotCopy")}
+                      disabled={token.isRevoked || !copyableToken}
+                      onClick={() => void handleCopy(token, copyableToken, "token")}
                     >
-                      {copiedAction?.tokenId === token.id && copiedAction.action === "token" ? (
+                      {copiedAction?.token === token && copiedAction.action === "token" ? (
                         <>
                           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                           <span className="font-medium text-emerald-700">{t("common.copied")}</span>
@@ -434,7 +453,7 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                       )}
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">{token.token ? t("mcp.copyToken") : t("mcp.legacyTokenCannotCopy")}</TooltipContent>
+                  <TooltipContent side="bottom">{copyableToken ? t("mcp.copyToken") : t("mcp.legacyTokenCannotCopy")}</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -443,11 +462,11 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                       size="sm"
                       variant="outline"
                       className="h-8 gap-1.5 border-slate-200 bg-card px-2.5 text-xs font-normal text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-                      aria-label={token.token ? t("mcp.copyConfig") : t("mcp.legacyConfigCannotCopy")}
-                      disabled={token.isRevoked || !token.token}
-                      onClick={() => void handleCopy(token, "config")}
+                      aria-label={copyableToken ? t("mcp.copyConfig") : t("mcp.legacyConfigCannotCopy")}
+                      disabled={token.isRevoked || !copyableToken}
+                      onClick={() => void handleCopy(token, copyableToken, "config")}
                     >
-                      {copiedAction?.tokenId === token.id && copiedAction.action === "config" ? (
+                      {copiedAction?.token === token && copiedAction.action === "config" ? (
                         <>
                           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                           <span className="font-medium text-emerald-700">{t("common.copied")}</span>
@@ -460,7 +479,7 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                       )}
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">{token.token ? t("mcp.copyConfig") : t("mcp.legacyConfigCannotCopy")}</TooltipContent>
+                  <TooltipContent side="bottom">{copyableToken ? t("mcp.copyConfig") : t("mcp.legacyConfigCannotCopy")}</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -477,6 +496,24 @@ const TokenList = ({ tokens, availableScopes, notebooksById, newlyCreatedTokenId
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="bottom">{t("mcp.editToken")}</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={rotateDisabled ? t("mcp.rotateTokenDisabled") : t("mcp.rotateToken")}
+                      disabled={isRotating || rotateDisabled}
+                      onClick={() => onRotate(token)}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {rotateDisabled ? t("mcp.rotateTokenDisabled") : t("mcp.rotateToken")}
+                  </TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -633,12 +670,21 @@ export const McpConfigCard = () => {
   const [accessLevel, setAccessLevel] = useState<TokenAccessLevel>(DEFAULT_TOKEN_ACCESS_LEVEL);
   const [grantDraft, setGrantDraft] = useState<NotebookGrantDraft>(() => ({ mode: "selected", grantedIds: [], level: "read" }));
   const [newlyCreatedTokenId, setNewlyCreatedTokenId] = useState<string | null>(null);
+  const [newlyCreatedTokens, setNewlyCreatedTokens] = useState<Record<string, string>>({});
   const [tokenDeleteConfirmation, setTokenDeleteConfirmation] = useState<ApiToken | null>(null);
+  const [tokenRotateConfirmation, setTokenRotateConfirmation] = useState<ApiToken | null>(null);
+  const [rotatedTokenId, setRotatedTokenId] = useState<string | null>(null);
   const [tokenToEdit, setTokenToEdit] = useState<ApiToken | null>(null);
+  const [oauthGrantRevokeConfirmation, setOauthGrantRevokeConfirmation] = useState<McpOAuthGrant | null>(null);
 
   const tokensQuery = useQuery({
     queryKey: ["api-tokens"],
     queryFn: () => api.listApiTokens(),
+  });
+
+  const oauthGrantsQuery = useQuery({
+    queryKey: ["mcp-oauth-grants"],
+    queryFn: () => api.listMcpOAuthGrants(),
   });
 
   const notebooksQuery = useQuery({
@@ -651,14 +697,34 @@ export const McpConfigCard = () => {
 
   const availableScopes = tokensQuery.data?.availableScopes ?? ALL_TOKEN_SCOPES;
   const tokens = tokensQuery.data?.apiTokens ?? [];
+  const oauthGrants = oauthGrantsQuery.data?.grants ?? [];
 
   const createMutation = useMutation({
     mutationFn: api.createApiToken,
     onSuccess: async (data) => {
       setNewlyCreatedTokenId(data.apiToken.id);
+      setRotatedTokenId(null);
+      setNewlyCreatedTokens((current) => ({ ...current, [data.apiToken.id]: data.token }));
       setName(createDefaultTokenName());
       setAccessLevel(DEFAULT_TOKEN_ACCESS_LEVEL);
       setGrantDraft({ mode: "selected", grantedIds: [], level: "read" });
+      await queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
+    },
+  });
+
+  const rotateTokenMutation = useMutation({
+    mutationFn: (tokenId: string) => api.rotateApiToken(tokenId),
+    onSuccess: async (data) => {
+      setNewlyCreatedTokenId(data.apiToken.id);
+      setRotatedTokenId(data.apiToken.id);
+      setNewlyCreatedTokens((current) => ({ ...current, [data.apiToken.id]: data.token }));
+      await queryClient.cancelQueries({ queryKey: ["api-tokens"] });
+      queryClient.setQueryData<Awaited<ReturnType<typeof api.listApiTokens>>>(["api-tokens"], (current) =>
+        current && ({
+          ...current,
+          apiTokens: current.apiTokens.map((token) => (token.id === data.apiToken.id ? data.apiToken : token)),
+        })
+      );
       await queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
     },
   });
@@ -676,6 +742,13 @@ export const McpConfigCard = () => {
     mutationFn: api.revokeApiToken,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["api-tokens"] });
+    },
+  });
+
+  const revokeOAuthGrantMutation = useMutation({
+    mutationFn: api.revokeMcpOAuthGrant,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["mcp-oauth-grants"] });
     },
   });
 
@@ -767,14 +840,111 @@ export const McpConfigCard = () => {
               availableScopes={availableScopes}
               notebooksById={notebooksById}
               newlyCreatedTokenId={newlyCreatedTokenId}
+              rotatedTokenId={rotatedTokenId}
+              newlyCreatedTokens={newlyCreatedTokens}
               isLoading={tokensQuery.isLoading}
               isDeleting={deleteTokenMutation.isPending}
+              isRotating={rotateTokenMutation.isPending}
               onDelete={setTokenDeleteConfirmation}
               onEdit={setTokenToEdit}
+              onRotate={(token) => {
+                rotateTokenMutation.reset();
+                setRotatedTokenId(null);
+                setTokenRotateConfirmation(token);
+              }}
             />
+          </section>
+
+          <section className="grid gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-normal text-slate-500">
+                  {t("mcp.oauthGrants.title")}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-normal text-slate-600">
+                  {oauthGrants.length}
+                </span>
+              </div>
+            </div>
+            {oauthGrantsQuery.isLoading ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                {t("mcp.oauthGrants.loading")}
+              </div>
+            ) : oauthGrants.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-center text-xs text-slate-500">
+                {t("mcp.oauthGrants.empty")}
+              </div>
+            ) : (
+              <div className="grid gap-2.5">
+                {oauthGrants.map((grant) => {
+                  const level = getStoredTokenAccessLevel(grant.scopes, availableScopes, grant.notebookAccess);
+                  const grantSummary = describeNotebookAccess(grant.notebookAccess, notebooksById);
+                  const accessSummary = grant.notebookAccess != null
+                    ? (grantSummary.length > 0
+                      ? t("mcp.notebookAccessSummary", { notebooks: grantSummary.join("、") })
+                      : t("mcp.accessLevels.custom.label"))
+                    : t(`mcp.accessLevels.${level}.label`);
+                  return (
+                    <div
+                      key={grant.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-card px-3.5 py-3"
+                    >
+                      <div className="min-w-0 flex-1 grid gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium text-slate-900">{grant.clientName}</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-normal text-slate-600">
+                            {accessSummary}
+                          </span>
+                        </div>
+                        <div className="truncate font-mono text-[11px] text-slate-500">
+                          {t("mcp.oauthGrants.clientIdLabel", { clientId: grant.clientId })}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                          <span>{t("mcp.oauthGrants.createdAtLabel", { time: formatDateTime(grant.createdAt) })}</span>
+                          {grant.lastUsedAt ? (
+                            <span>{t("mcp.oauthGrants.lastUsedLabel", { time: formatDateTime(grant.lastUsedAt) })}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                        type="button"
+                        disabled={revokeOAuthGrantMutation.isPending}
+                        onClick={() => setOauthGrantRevokeConfirmation(grant)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {t("mcp.oauthGrants.revoke")}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </CardContent>
       </Card>
+
+      {tokenRotateConfirmation && (
+        <AppConfirmDialog
+          title={t("mcp.rotateConfirmTitle", { name: tokenRotateConfirmation.name })}
+          description={t("mcp.rotateConfirmDescription")}
+          confirmLabel={t("mcp.rotateConfirmLabel")}
+          error={rotateTokenMutation.isError ? t("mcp.rotateTokenError") : null}
+          isWorking={rotateTokenMutation.isPending}
+          tone="danger"
+          onCancel={() => {
+            rotateTokenMutation.reset();
+            setTokenRotateConfirmation(null);
+          }}
+          onConfirm={() => {
+            rotateTokenMutation.mutate(tokenRotateConfirmation.id, {
+              onSuccess: () => setTokenRotateConfirmation(null),
+            });
+          }}
+        />
+      )}
 
       {tokenDeleteConfirmation && (
         <AppConfirmDialog
@@ -787,6 +957,22 @@ export const McpConfigCard = () => {
           onConfirm={() => {
             deleteTokenMutation.mutate(tokenDeleteConfirmation.id, {
               onSuccess: () => setTokenDeleteConfirmation(null),
+            });
+          }}
+        />
+      )}
+
+      {oauthGrantRevokeConfirmation && (
+        <AppConfirmDialog
+          title={t("mcp.oauthGrants.revokeConfirmTitle", { name: oauthGrantRevokeConfirmation.clientName })}
+          description={t("mcp.oauthGrants.revokeConfirmDescription")}
+          confirmLabel={t("mcp.oauthGrants.revokeConfirmLabel")}
+          isWorking={revokeOAuthGrantMutation.isPending}
+          tone="danger"
+          onCancel={() => setOauthGrantRevokeConfirmation(null)}
+          onConfirm={() => {
+            revokeOAuthGrantMutation.mutate(oauthGrantRevokeConfirmation.id, {
+              onSuccess: () => setOauthGrantRevokeConfirmation(null),
             });
           }}
         />

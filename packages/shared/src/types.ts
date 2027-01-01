@@ -62,6 +62,9 @@ export type MemoDetail = MemoSummary & {
   contentText: string;
   contentHash: string;
   sharedTableRevision?: number | null;
+  /** True when full records were omitted (`compactTable=1` / `tableRecords=1`) or truncated for a legacy cap. */
+  tableRecordCount?: number;
+  tableTruncated?: boolean;
   sourceMemoIds: string[];
   mergeSourceCount: number;
   mergedIntoMemoId: string | null;
@@ -169,6 +172,7 @@ export type Resource = {
   height: number | null;
   createdAt: string;
   updatedAt: string;
+  sourceModifiedAt?: string | null;
   url: string;
 };
 
@@ -330,6 +334,38 @@ export type CreatedApiToken = {
   apiToken: ApiToken;
 };
 
+export type McpOAuthClientMetadata = {
+  clientId: string;
+  clientName: string;
+  clientUri: string | null;
+  logoUri: string | null;
+  redirectUri: string;
+  requestedScopes: string[];
+  defaultGrantedScopes: string[];
+};
+
+export type McpOAuthAuthorizeResponse = {
+  redirectUrl: string;
+};
+
+export type McpOAuthGrant = {
+  id: string;
+  clientId: string;
+  clientName: string;
+  clientUri: string | null;
+  logoUri: string | null;
+  scopes: string[];
+  notebookAccess: TokenNotebookAccess[] | null;
+  notebookAccessLevel: TokenNotebookAccessLevel;
+  lastUsedAt: string | null;
+  accessTokenExpiresAt: string;
+  createdAt: string;
+};
+
+export type ListMcpOAuthGrantsResponse = {
+  grants: McpOAuthGrant[];
+};
+
 export type TagSummary = {
   name: string;
   memoCount: number;
@@ -340,6 +376,7 @@ export type AuthUser = {
   id: string;
   username: string;
   displayName: string | null;
+  avatarUrl?: string | null;
   role: "owner" | "member";
 };
 
@@ -349,14 +386,48 @@ export type InstanceUser = AuthUser & {
   createdAt: string;
 };
 
+export type CloudPromoCampaign = "new_year_early_bird" | "early_bird" | "seasonal";
+
+export type CloudPromoInfo = {
+  /** Optional campaign identifier used for localized promotion copy. */
+  campaign?: CloudPromoCampaign | string | null;
+  /** Whole-number discount percentage (1-90), e.g. 25 for 25% off. */
+  discountPercent: number;
+  /** Optional ISO-8601 timestamp when the promotion ends. */
+  endsAt?: string | null;
+};
+
+export type CloudInstanceInfo = {
+  /** Display name of the managed cloud service (e.g. "EdgeEver Cloud"). */
+  name: string;
+  /** Optional commercial plan code (e.g. "pro", "ultra"). */
+  planCode?: string | null;
+  /** Whether the workspace is currently in a trial period. */
+  isTrial?: boolean;
+  /** Optional ISO-8601 timestamp when the current trial ends. */
+  trialEndsAt?: string | null;
+  /** Optional billing / plan management URL (HTTPS URL or same-origin path). */
+  billingUrl?: string | null;
+  /** Optional active public promotional campaign shown alongside billing entries. */
+  promo?: CloudPromoInfo | null;
+};
+
 export type AuthSession = {
   authRequired: boolean;
   authenticated: boolean;
   demoMode: boolean;
+  publicShareOrigin?: string | null;
+  publicSharingEnabled?: boolean;
+  readOnly?: boolean;
+  allowExternalObjectStorage?: boolean;
+  storageQuotaBytes?: number | null;
+  storageUsedBytes?: number | null;
   user: AuthUser | null;
   sessionToken?: string;
   /** Signed in with a recovery code: only TOTP rebinding is allowed until done. */
   mfaRebindRequired?: boolean;
+  /** Present when connected to a managed EdgeEver Cloud instance; absent on self-hosted instances. */
+  cloud?: CloudInstanceInfo | null;
 };
 
 export type MfaMethod = "totp" | "recovery_code";
